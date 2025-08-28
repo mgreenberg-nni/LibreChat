@@ -975,7 +975,7 @@ class BaseClient {
         }
       }
     }
-
+    console.log("fieldsToKeep", fieldsToKeep)
     const conversation = await saveConvo(this.options?.req, fieldsToKeep, {
       context: 'api/app/clients/BaseClient.js - saveMessageToDatabase #saveConvo',
       unsetFields,

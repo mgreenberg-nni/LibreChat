@@ -28,8 +28,22 @@ const buildFunction = {
   [EModelEndpoint.azureAssistants]: azureAssistants.buildOptions,
 };
 
+const thinkingModels = [
+  'claude-3.7-sonnet',
+  'claude-3-7-sonnet-latest',
+  'claude-4-sonnet',
+  'claude-4-opus',
+  'anthropic-claude-3-7-sonnet',
+  'anthropic-claude-4-sonnet',
+  'anthropic-claude-4-opus',
+  'groq-deepseek-r1-distill-llama-70b',
+];
+const thinkingModelsRegex =
+  /^(anthropic-)?claude-([34]([.-]7)?-(sonnet|opus)(-latest)?|sonnet-4-\d{8})$|^groq-deepseek-r1-distill-llama-70b$/;
+
 async function buildEndpointOption(req, res, next) {
   const { endpoint, endpointType } = req.body;
+  console.log('req.body 2', req.body)
   let parsedBody;
   try {
     parsedBody = parseCompactConvo({ endpoint, endpointType, conversation: req.body });
@@ -40,10 +54,9 @@ async function buildEndpointOption(req, res, next) {
     return handleError(res, { text: 'Error parsing conversation' });
   }
 
-  const appConfig = req.config;
-  if (appConfig.modelSpecs?.list && appConfig.modelSpecs?.enforce) {
+  if (req.app.locals.modelSpecs?.list && req.app.locals.modelSpecs?.enforce) {
     /** @type {{ list: TModelSpec[] }}*/
-    const { list } = appConfig.modelSpecs;
+    const { list } = req.app.locals.modelSpecs;
     const { spec } = parsedBody;
 
     if (!spec) {
@@ -89,7 +102,31 @@ async function buildEndpointOption(req, res, next) {
       : buildFunction[endpointType ?? endpoint];
 
     // TODO: use object params
+    // gets models that are set and all the main modedls for LLMs
     req.body.endpointOption = await builder(endpoint, parsedBody, endpointType);
+
+    if (thinkingModelsRegex.test(req.body.model) && req.body?.reasoning_effort) {
+      console.log("reasoning_Effort agents")
+      req.body.endpointOption.model_parameters.reasoning_effort =
+        req.body.endpointOption.model_parameters.reasoning_effort ?? req.body.reasoning_effort;
+    } else if (req.body.thinking == false ) {
+      console.log("thinkikng false");
+    } else if (thinkingModelsRegex.test(req.body.model) && (req.body?.thinking != false || !req.body.thinking) ) {
+      console.log("thinkin")
+      req.body.endpointOption.model_parameters.thinking = {
+        type: 'enabled',
+        budget_tokens: req.body.thinkingBudget
+          ?  req.body.endpointOption.model_parameters.thinkingBudget
+          : 2000,
+      };
+      // req.body.endpointOption.model_parameters.reasoning = {
+      //   effort: req.body.endpointOption.model_parameters.reasoning_effort
+      //     ?  req.body.endpointOption.reasoning_effort
+      //     : 'medium',
+      // };
+    }
+
+          console.log(" req.body.endpointOption",  req.body.endpointOption)
 
     if (req.body.files && !isAgents) {
       req.body.endpointOption.attachments = processFiles(req.body.files);

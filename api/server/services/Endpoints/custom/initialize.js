@@ -11,17 +11,28 @@ const { fetchModels } = require('~/server/services/ModelService');
 const OpenAIClient = require('~/app/clients/OpenAIClient');
 const getLogStores = require('~/cache/getLogStores');
 
-const { PROXY } = process.env;
+//use to list all the models, easy to update with new models
+const thinkingModels = [
+  'claude-3.7-sonnet',
+  'claude-3-7-sonnet-latest',
+  'claude-4-sonnet',
+  'claude-4-opus',
+  'anthropic-claude-3-7-sonnet',
+  'anthropic-claude-4-sonnet',
+  'anthropic-claude-4-opus',
+  'groq-deepseek-r1-distill-llama-70b',
+];
+const thinkingModelsRegex =
+  /^(anthropic-)?claude-([34]([.-]7)?-(sonnet|opus)(-latest)?|sonnet-4-\d{8})$|^groq-deepseek-r1-distill-llama-70b$/;
 
+const { PROXY } = process.env;
+// initialized to send to custom endpoints
 const initializeClient = async ({ req, res, endpointOption, optionsOnly, overrideEndpoint }) => {
-  const appConfig = req.config;
   const { key: expiresAt } = req.body;
   const endpoint = overrideEndpoint ?? req.body.endpoint;
 
-  const endpointConfig = getCustomEndpointConfig({
-    endpoint,
-    appConfig,
-  });
+  const endpointConfig = await getCustomEndpointConfig(endpoint);
+
   if (!endpointConfig) {
     throw new Error(`Config not found for the ${endpoint} custom endpoint.`);
   }
@@ -94,6 +105,58 @@ const initializeClient = async ({ req, res, endpointOption, optionsOnly, overrid
     endpointTokenConfig = await cache.get(tokenKey);
   }
 
+  if (!endpointConfig.addParams) {
+    endpointConfig.addParams = {};
+  }
+
+  if (
+    thinkingModelsRegex.test(req.body.model) &&
+    endpointOption.model_parameters?.reasoning_effort
+  ) {
+    console.log("reasoning_Effort custom")
+    endpointConfig.addParams.reasoning_effort =
+      endpointOption.model_parameters.reasoning_effort ?? endpointConfig.reasoning_effort;
+    endpointConfig.addParams.thinking = {
+      type: 'enabled',
+      budget_tokens: endpointOption.model_parameters.thinkingBudget ?? 2000,
+    };
+    endpointConfig.addParams.reasoning = {
+      effort: endpointOption.model_parameters.reasoning_effort
+        ? endpointConfig.reasoning_effort
+        : 'medium',
+    };
+    delete endpointOption.model_parameters.temperature;
+  } else if (
+    thinkingModelsRegex.test(req.body.model) &&
+    endpointOption.model_parameters?.thinking
+  ) {
+    console.log("thinking set", endpointOption.model_parameters?.thinking)
+    endpointConfig.addParams.thinking = {
+      type: endpointOption.model_parameters.thinking ? 'enabled' : 'disabled',
+      budget_tokens: endpointOption.model_parameters.thinkingBudget ?? 2000,
+    };
+    // if(endpointOption.model_parameters?.thinking){
+    endpointConfig.addParams.reasoning = {
+      effort: endpointOption.model_parameters.reasoning_effort
+        ? endpointConfig.reasoning_effort
+        : 'medium',
+    };
+    //}
+    delete endpointOption.model_parameters.temperature;
+  }
+  // endpointConfig.addParams.reasoning = {
+  //   effort: endpointOption.model_parameters?.reasoning_effort
+  //     ? endpointConfig?.reasoning
+  //     : 'medium',
+  // };
+
+  console.log(
+    'endpointOption.model_parameters.model',
+    endpointOption.model_parameters.model,
+    req.body,
+    endpointConfig.addParams,
+  );
+
   const customOptions = {
     headers: endpointConfig.headers,
     addParams: endpointConfig.addParams,
@@ -112,7 +175,8 @@ const initializeClient = async ({ req, res, endpointOption, optionsOnly, overrid
     endpointTokenConfig,
   };
 
-  const allConfig = appConfig.endpoints?.all;
+  /** @type {undefined | TBaseEndpoint} */
+  const allConfig = req.app.locals.all;
   if (allConfig) {
     customOptions.streamRate = allConfig.streamRate;
   }
@@ -125,7 +189,7 @@ const initializeClient = async ({ req, res, endpointOption, optionsOnly, overrid
     ...customOptions,
     ...endpointOption,
   };
-
+ console.log("modelOptions endpointOption", endpointOption);
   if (optionsOnly) {
     const modelOptions = endpointOption?.model_parameters ?? {};
     clientOptions = Object.assign(

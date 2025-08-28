@@ -559,6 +559,7 @@ export const interfaceSchema = z
       })
       .optional(),
     fileSearch: z.boolean().optional(),
+    customErrorMessage: z.string().optional(),
     fileCitations: z.boolean().optional(),
   })
   .default({
