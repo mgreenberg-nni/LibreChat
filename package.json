@@ -154,5 +154,9 @@
       "admin/",
       "packages/"
     ]
+  },
+  "dependencies": {
+    "i18next": "^25.4.2",
+    "openid-client": "^6.7.1"
   }
 }

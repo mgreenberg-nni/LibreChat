@@ -6,6 +6,7 @@ import { Constants, QueryKeys } from 'librechat-data-provider';
 import { useUpdateUserPluginsMutation } from 'librechat-data-provider/react-query';
 import type { TUpdateUserPlugins } from 'librechat-data-provider';
 import ServerInitializationSection from '~/components/MCP/ServerInitializationSection';
+import MCPPromptSelector from '~/components/MCP/MCPPromptSelector';
 import CustomUserVarsSection from '~/components/MCP/CustomUserVarsSection';
 import { MCPPanelProvider, useMCPPanelContext } from '~/Providers';
 import { useLocalize, useMCPConnectionStatus } from '~/hooks';
@@ -164,6 +165,28 @@ function MCPPanelContent() {
             serverBeingEdited.config.customUserVars &&
             Object.keys(serverBeingEdited.config.customUserVars).length > 0
           }
+        />
+        <MCPPromptSelector
+          serverName={selectedServerNameForEditing}
+          fields={serverBeingEdited.config.customUserVars}
+          onSave={function (authData: Record<string, string>): void {
+            console.log("authdata", authData);
+            throw new Error('Function not implemented.');
+          }}
+          onRevoke={function (): void {
+            throw new Error('Function not implemented.');
+          }}
+        />
+        <MCPPromptSelector
+          serverName={selectedServerNameForEditing}
+          fields={serverBeingEdited.config.customUserVars}
+          onSave={function (authData: Record<string, string>): void {
+            console.log("authdata", authData);
+            throw new Error('Function not implemented.');
+          }}
+          onRevoke={function (): void {
+            throw new Error('Function not implemented.');
+          }}
         />
         {serverStatus?.requiresOAuth && isConnected && (
           <Button

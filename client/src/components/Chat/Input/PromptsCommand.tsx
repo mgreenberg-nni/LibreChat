@@ -2,7 +2,11 @@ import { useState, useRef, useEffect, useMemo, memo, useCallback } from 'react';
 import { AutoSizer, List } from 'react-virtualized';
 import { Spinner, useCombobox } from '@librechat/client';
 import { useSetRecoilState, useRecoilValue } from 'recoil';
-import type { TPromptGroup } from 'librechat-data-provider';
+import type {
+  TPromptGroup,
+  MCPPromptResponseArray,
+  MCPPromptResponse,
+} from 'librechat-data-provider';
 import type { PromptOption } from '~/common';
 import { removeCharIfLast, detectVariables } from '~/utils';
 import VariableDialog from '~/components/Prompts/Groups/VariableDialog';
@@ -10,6 +14,8 @@ import { usePromptGroupsContext } from '~/Providers';
 import MentionItem from './MentionItem';
 import { useLocalize } from '~/hooks';
 import store from '~/store';
+import CategoryIcon from '~/components/Prompts/Groups/CategoryIcon';
+import { useGetAllMCPPrompts } from '~/data-provider';
 
 const commandChar = '/';
 
@@ -55,6 +61,28 @@ function PromptsCommand({
   const localize = useLocalize();
   const { allPromptGroups, hasAccess } = usePromptGroupsContext();
   const { data, isLoading } = allPromptGroups;
+// Get MCP prompts directly here
+  const { data: mcpPromptsData, isLoading: mcpIsLoading } = useGetAllMCPPrompts({
+    select: (data: MCPPromptResponseArray): MCPPromptResponse[] => {
+      console.log("MCP data in PromptsCommand:", data);
+      if (!data || typeof data !== 'object') {
+        return [];
+      }
+
+      return Object.entries(data).map(([key, prompt]) => {
+        const serverName = prompt.mcpServerName || key.split('_mcp_')[1] || 'unknown';
+        return {
+          name: prompt.name,
+          description: prompt.description ?? '',
+          mcpServerName: serverName,
+          promptKey: prompt.name + '_mcp_' + serverName,
+          category: 'mcpServer',
+          authorName: 'MCP Server',
+          arguments: prompt.arguments,
+        };
+      });
+    },
+  });
 
   const [activeIndex, setActiveIndex] = useState(0);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
@@ -63,19 +91,68 @@ function PromptsCommand({
   const [variableGroup, setVariableGroup] = useState<TPromptGroup | null>(null);
   const setShowPromptsPopover = useSetRecoilState(store.showPromptsPopoverFamily(index));
 
-  const prompts = useMemo(() => data?.promptGroups, [data]);
-  const promptsMap = useMemo(() => data?.promptsMap, [data]);
+  const prompts = useMemo(() => {
+    const regularPrompts = data?.promptGroups || [];
+
+    // Convert MCP prompts to PromptOption format
+    const mcpPromptOptions: PromptOption[] = (mcpPromptsData || []).map((mcpPrompt) => ({
+      id: mcpPrompt.promptKey,
+      type: 'prompt',
+      value: mcpPrompt.name,
+      label: `On MCP Server: ${mcpPrompt?.mcpServerName || mcpPrompt.promptKey.split('_mcp_')[1]}`,
+      description: mcpPrompt.description,
+      icon: <CategoryIcon category="mcpServer" className="h-5 w-5" />,
+      mcpData: mcpPrompt,
+    }));
+
+    console.log("Combined prompts:", [...regularPrompts, ...mcpPromptOptions]);
+    return [...regularPrompts, ...mcpPromptOptions];
+  }, [data?.promptGroups, mcpPromptsData]);
+
+  // Create promptsMap including MCP prompts
+  const promptsMap = useMemo(() => {
+    const regularMap = data?.promptsMap || {};
+
+    // Add MCP prompts to the map
+    const mcpMap: Record<string, any> = {};
+    (mcpPromptsData || []).forEach((mcpPrompt) => {
+      mcpMap[mcpPrompt.promptKey] = {
+        _id: mcpPrompt.promptKey,
+        name: mcpPrompt.name,
+        productionPrompt: {
+          prompt: mcpPrompt.description,
+        },
+        category: 'mcpServer',
+        mcpData: mcpPrompt,
+      };
+    });
+
+    return { ...regularMap, ...mcpMap };
+  }, [data?.promptsMap, mcpPromptsData]);
+
+  // Use combined loading state
+  const isAnyLoading = isLoading || mcpIsLoading;
 
   const { open, setOpen, searchValue, setSearchValue, matches } = useCombobox({
     value: '',
     options: prompts ?? [],
   });
 
+  useEffect(() => {
+  console.log("🔍 DEBUG - useCombobox state:");
+  console.log("- searchValue:", searchValue);
+  console.log("- options passed to useCombobox:", prompts?.length);
+  console.log("- matches returned:", matches.length);
+  console.log("- matches sample:", matches.slice(0, 3));
+  console.log("- any MCP matches?", matches.some(m => m.mcpData));
+}, [searchValue, prompts, matches]);
+
   const handleSelect = useCallback(
     (mention?: PromptOption, e?: React.KeyboardEvent<HTMLInputElement>) => {
       if (!mention) {
         return;
       }
+      console.log("selected mention", mention);
 
       setSearchValue('');
       setOpen(false);
@@ -87,6 +164,16 @@ function PromptsCommand({
 
       const group = promptsMap?.[mention.id];
       if (!group) {
+        return;
+      }
+
+      if (group.mcpData) {
+        // This is an MCP prompt
+        console.log("Selected MCP prompt:", group.mcpData);
+        
+        // You might want to handle MCP prompts differently
+        // For now, just submit the description or name
+        submitPrompt(group.mcpData.description || group.mcpData.name);
         return;
       }
 
@@ -102,7 +189,15 @@ function PromptsCommand({
         submitPrompt(group.productionPrompt?.prompt ?? '');
       }
     },
-    [setSearchValue, setOpen, setShowPromptsPopover, textAreaRef, promptsMap, submitPrompt],
+    [
+      setSearchValue,
+      setOpen,
+      setShowPromptsPopover,
+      textAreaRef,
+      promptsMap,
+      submitPrompt,
+      mcpPromptsData,
+    ],
   );
 
   useEffect(() => {

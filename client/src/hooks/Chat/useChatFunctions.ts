@@ -170,12 +170,24 @@ export default function useChatFunctions({
     const endpointType = getEndpointField(endpointsConfig, endpoint, 'type');
     const iconURL = conversation?.iconURL;
 
+    console.log("conversation", conversation, endpoint, endpointType)
     /** This becomes part of the `endpointOption` */
     const convo = parseCompactConvo({
       endpoint: endpoint as EndpointSchemaKey,
       endpointType: endpointType as EndpointSchemaKey,
       conversation: conversation ?? {},
     });
+    //needed to explicitly call them, will fix
+    if(conversation?.maxOutputTokens){
+      convo.maxOutputTokens = conversation?.maxOutputTokens;
+    }
+    if(conversation?.thinking || conversation?.thinking == false){
+      convo.thinking = conversation?.thinking;
+    }
+    if(conversation?.thinkingBudget){
+      convo.thinkingBudget = conversation?.thinkingBudget;
+    }
+        console.log("convo use chat Functions", convo)
 
     const { modelDisplayLabel } = endpointsConfig?.[endpoint ?? ''] ?? {};
     const endpointOption = Object.assign(
@@ -187,6 +199,7 @@ export default function useChatFunctions({
       },
       convo,
     ) as TEndpointOption;
+
     if (endpoint !== EModelEndpoint.agents) {
       endpointOption.key = getExpiry();
       endpointOption.thread_id = thread_id;
@@ -299,7 +312,7 @@ export default function useChatFunctions({
       currentMessages = currentMessages.filter((msg) => msg.messageId !== responseMessageId);
     }
 
-    logger.log('message_state', initialResponse);
+    logger.log('message_state', endpointOption);
     const submission: TSubmission = {
       conversation: {
         ...conversation,

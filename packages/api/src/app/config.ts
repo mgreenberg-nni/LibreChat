@@ -61,6 +61,7 @@ export const getCustomEndpointConfig = ({
   if (!appConfig) {
     throw new Error(`Config not found for the ${endpoint} custom endpoint.`);
   }
+  // console.log("endpoints", endpoint);
 
   const customEndpoints = appConfig.endpoints?.[EModelEndpoint.custom] ?? [];
   return customEndpoints.find(

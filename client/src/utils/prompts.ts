@@ -1,5 +1,5 @@
 import { specialVariables } from 'librechat-data-provider';
-import type { TPromptGroup } from 'librechat-data-provider';
+import type { TPromptGroup, TMCPPromptArgument } from 'librechat-data-provider';
 
 /**
  * Detects the presence of variables in the given text, excluding those found in `specialVariables`.
@@ -92,5 +92,20 @@ export const mapPromptGroups = (groups: TPromptGroup[]): Record<string, TPromptG
       return acc;
     },
     {} as Record<string, TPromptGroup>,
+  );
+};
+
+export const mapMCPPromptGroups = (
+  groups: TMCPPromptArgument[],
+): Record<string, TMCPPromptArgument> => {
+  return groups.reduce(
+    (acc, group) => {
+      if (!group.name) {
+        return acc;
+      }
+      acc[group.name] = group;
+      return acc;
+    },
+    {} as Record<string, TMCPPromptArgument>,
   );
 };

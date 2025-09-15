@@ -11,7 +11,7 @@ const {
   getProjectByName,
 } = require('./Project');
 const { removeAllPermissions } = require('~/server/services/PermissionService');
-const { getMCPServerTools } = require('~/server/services/Config');
+const { getMCPServerTools, getCachedPrompts } = require('~/server/services/Config');
 const { Agent, AclEntry } = require('~/db/models');
 const { getActions } = require('./Action');
 
@@ -76,6 +76,7 @@ const loadEphemeralAgent = async ({ req, spec, agent_id, endpoint, model_paramet
   if (spec != null && spec !== '') {
     modelSpec = modelSpecs?.find((s) => s.name === spec) || null;
   }
+  const availablePrompts = await getCachedPrompts({ userId: req.user.id, includeGlobal: true });
   /** @type {TEphemeralAgent | null} */
   const ephemeralAgent = req.body.ephemeralAgent;
   const mcpServers = new Set(ephemeralAgent?.mcp);
@@ -87,6 +88,7 @@ const loadEphemeralAgent = async ({ req, spec, agent_id, endpoint, model_paramet
   }
   /** @type {string[]} */
   const tools = [];
+  const mcp_prompts = [];
   if (ephemeralAgent?.execute_code === true || modelSpec?.executeCode === true) {
     tools.push(Tools.execute_code);
   }
@@ -112,6 +114,16 @@ const loadEphemeralAgent = async ({ req, spec, agent_id, endpoint, model_paramet
       tools.push(...Object.keys(serverTools));
       addedServers.add(mcpServer);
     }
+
+    for (const promptKey of Object.keys(availablePrompts)) {
+      if (!promptKey.includes(mcp_delimiter)) {
+        continue;
+      }
+      const mcpServer = promptKey.split(mcp_delimiter)?.[1];
+      if (mcpServer && mcpServers.has(mcpServer)) {
+        mcp_prompts.push(promptKey);
+      }
+    }
   }
 
   const instructions = req.body.promptPrefix;
@@ -122,6 +134,7 @@ const loadEphemeralAgent = async ({ req, spec, agent_id, endpoint, model_paramet
     model_parameters,
     model,
     tools,
+    mcp_prompts,
   };
 
   if (ephemeralAgent?.artifacts != null && ephemeralAgent.artifacts) {
@@ -203,12 +216,12 @@ const isDuplicateVersion = (updateData, currentData, versions, actionsHash = nul
   const allFields = new Set([...Object.keys(wouldBeVersion), ...Object.keys(lastVersion)]);
 
   const importantFields = Array.from(allFields).filter((field) => !excludeFields.includes(field));
-
   let isMatch = true;
   for (const field of importantFields) {
+
     const wouldBeValue = wouldBeVersion[field];
     const lastVersionValue = lastVersion[field];
-
+    console.log("field", field, wouldBeValue, lastVersionValue);
     // Skip if both are undefined/null
     if (!wouldBeValue && !lastVersionValue) {
       continue;
@@ -340,7 +353,7 @@ const isDuplicateVersion = (updateData, currentData, versions, actionsHash = nul
  */
 const updateAgent = async (searchParameter, updateData, options = {}) => {
   const { updatingUserId = null, forceVersion = false, skipVersioning = false } = options;
-  const mongoOptions = { new: true, upsert: false };
+  const mongoOptions = { new: true, upsert: false, runValidators: true };
 
   const currentAgent = await Agent.findOne(searchParameter);
   if (currentAgent) {
@@ -353,6 +366,8 @@ const updateAgent = async (searchParameter, updateData, options = {}) => {
       ...versionData
     } = currentAgent.toObject();
     const { $push, $pull, $addToSet, ...directUpdates } = updateData;
+
+    console.log("addToSet", $addToSet)
 
     let actionsHash = null;
 
@@ -418,9 +433,19 @@ const updateAgent = async (searchParameter, updateData, options = {}) => {
         versions: versionEntry,
       };
     }
+        console.log("directUpdates", directUpdates, Agent)
   }
 
-  return Agent.findOneAndUpdate(searchParameter, updateData, mongoOptions).lean();
+  try {
+    console.log("updateData", updateData, searchParameter, mongoOptions);
+    console.log('Available paths:', Object.keys(Agent.schema.paths));
+    const result = Agent.findOneAndUpdate(searchParameter, updateData, mongoOptions).lean();
+    console.log("agenResult", result);
+    return result;
+  } catch (error) {
+    console.error('Database error:', error);
+    throw error; // Re-throw or handle as needed
+  }
 };
 
 /**

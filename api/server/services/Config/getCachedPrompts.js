@@ -25,38 +25,41 @@ const PromptCacheKeys = {
  * @throws {Error} If an error occurs while fetching prompts*
  */
 async function getMCPPrompts(mcpManager) {
+  console.log("mcpManager", mcpManager);
+
   let availablePrompts = {};
-  console.log("mcpManager.connections", mcpManager.connections);
-  // Create an array of promises for all connections
-  const connectionPromises = Array.from(mcpManager.connections.entries()).map(
-    async ([key, connection]) => {
-      console.log(`Processing connection: ${key}`, connection);
-      let serverName = key;
-      try {
-        console.log(`Fetching prompts for: ${serverName}`);
+  const connectionPromises = Array.from(mcpManager.connection).map(async ([key, connection]) => {
+    console.log(`Processing connection: ${key}`);
+    let serverName = key;
+    try {
+      console.log(`Fetching prompts for: ${serverName}`);
 
-        let mcpPrompts = await connection.fetchPrompts(serverName);
-        console.log("prompts", mcpPrompts);
+      let mcpPrompts = await connection.fetchPrompts(serverName);
+      console.log("MCP Get Prompts] ", mcpPrompts);
 
-        // Process the prompts for this connection
-        for (const prompt of mcpPrompts) {
-          console.log("prompt", prompt);
-          const name = `${prompt.name}:${serverName}`;
-          console.log("name", name);
-          availablePrompts[name] = {
-            name: prompt.name,
-            description: prompt.description || '',
-            arguments: Array.isArray(prompt.arguments) ? prompt.arguments : [],
-          };
-        }
-      } catch (error) {
-        console.warn(`[MCP][${serverName}] Error fetching prompts`, error);
+      // Process the prompts for this connection
+      for (const prompt of mcpPrompts) {
+        console.log("MCP Get Prompts] prompt", prompt);
+        const name = `${serverName}:${prompt.name}`;
+        console.log("MCP Get Prompts]  name", name);
+        availablePrompts[name] = {
+          name: prompt.name,
+          mcpServerName: serverName,
+          description: prompt.description || '',
+          arguments: Array.isArray(prompt.arguments) ? prompt.arguments : [],
+          promptKey: name,
+        };
       }
-    },
-  );
+    } catch (error) {
+      console.warn(`[MCP][${serverName}] Error fetching prompts`, error);
+    }
+  },
+);
 
   // Wait for all connection processing to complete
   await Promise.all(connectionPromises);
+
+  console.log("MCP Get Prompts] Final availablePrompts", availablePrompts);
 
   console.log("Final availablePrompts", availablePrompts);
   return availablePrompts;
@@ -69,40 +72,62 @@ async function getMCPPrompts(mcpManager) {
  * @returns {Promise<Object>} The available prompts object
  * @throws {Error} If an error occurs while fetching prompts*
  */
-async function getServerMCPPrompt(mcpManager, serverName, promptName) {
+async function getServerMCPPrompt(mcpManager, searchName, promptName) {
   let availablePrompts = {};
   console.log("mcpManager.connections", mcpManager.connections);
-  const connection = mcpManager.connections.get(serverName);
-
-  if (!connection) {
-    console.warn(`[MCP] No connection found for server: ${serverName}`);
-    return {}; // Or however you want to handle missing connections
-  }
+    console.log("getServerMCPPrompt", searchName, promptName);
   try {
-    console.log(`Fetching prompts for: ${serverName}`);
-    const mcpPrompts = await connection.fetchPrompts(serverName);
-    // Since we only need one connection, we don't need to create an array of promises
-    // Find the specific prompt by name
-    const targetPrompt = mcpPrompts.find((prompt) => prompt.name === promptName);
+    let cachedPrompts = await getCachedPrompts({ includeGlobal: true });
+    console.log("cachedPrompts server", cachedPrompts);
+    if (!cachedPrompts) {
+      const searchSplit = searchName.split('_mcp_');
+      const serverName = searchSplit[1];
+      const connection = mcpManager.connections.get(serverName);
 
-    if (!targetPrompt) {
-      console.log(`Prompt "${promptName}" not found on server "${serverName}"`);
-      return null;
+      if (!connection) {
+        console.warn(`[MCP] No connection found for server: ${searchName}`);
+        return {}; // Or however you want to handle missing connections
+      }
+      console.log(`Fetching prompts for: ${searchName}`);
+      const mcpPrompts = await connection.fetchPrompts(searchSplit[0]);
+
+      // Since we only need one connection, we don't need to create an array of promises
+      // Find the specific prompt by name
+      const targetPrompt = mcpPrompts.find((prompt) => prompt.name === searchSplit[0]);
+
+      if (!targetPrompt) {
+        console.log(`Prompt "${promptName}" not found on server "${searchName}"`);
+        return null;
+      }
+
+      console.log("Found specific prompt:", targetPrompt);
+
+      // Create the entry for just this one prompt
+      const name = `${targetPrompt.name}:${serverName}`;
+      availablePrompts[name] = {
+        name: targetPrompt.name,
+        mcpServerName: serverName,
+        description: targetPrompt.description || '',
+        arguments: Array.isArray(targetPrompt.arguments) ? targetPrompt.arguments : [],
+        promptKey: name,
+      };
+      return availablePrompts[name];
+    } else {
+      const promptValues = cachedPrompts[searchName];
+      console.log("promptValyes", promptValues)
+      const serverName = searchName.split('_mcp_')[1];
+
+      availablePrompts[searchName] = {
+        name: promptValues.name,
+        mcpServerName: serverName,
+        description: promptValues.description || '',
+        arguments: Array.isArray(promptValues.arguments) ? promptValues.arguments : [],
+        promptKey: searchName,
+      };
+      return availablePrompts[searchName];
     }
-
-    console.log("Found specific prompt:", targetPrompt);
-
-    // Create the entry for just this one prompt
-    const name = `${targetPrompt.name}:${serverName}`;
-    availablePrompts[name] = {
-      name: targetPrompt.name,
-      description: targetPrompt.description || '',
-      arguments: Array.isArray(targetPrompt.arguments) ? targetPrompt.arguments : [],
-    };
-
-    return availablePrompts[name];
   } catch (error) {
-    console.warn(`[MCP][${serverName}] Error fetching prompt "${promptName}"`, error);
+    console.warn(`[MCP][${searchName}] Error fetching prompt "${promptName}"`, error);
     return null;
   }
 }
@@ -190,8 +215,9 @@ async function getCachedPrompts(options = {}) {
  * @returns {Promise<boolean>} Whether the operation was successful
  */
 async function setCachedPrompts(prompts, options = {}) {
+  console.log("set cached prompts", prompts, options);
   const cache = getLogStores(CacheKeys.CONFIG_STORE);
-  const { userId, roleId, groupId, isGlobal = false, ttl } = options;
+  const { userId, roleId, groupId, isGlobal = true, ttl } = options;
 
   let cacheKey;
   if (isGlobal || (!userId && !roleId && !groupId)) {
@@ -250,6 +276,29 @@ async function invalidateCachedPrompts(options = {}) {
   }
 
   await Promise.all(keysToDelete.map((key) => cache.delete(key)));
+}
+
+/**
+ * Merges app-level prompts with global prompts
+ * @param {import('@librechat/api').LCAvailableMCPPrompts} appPrompts
+ * @returns {Promise<void>}
+ */
+async function mergeAppPrompts(appPrompts) {
+  try {
+    const count = Object.keys(appPrompts).length;
+    if (!count) {
+      return;
+    }
+    const cachedPrompts = await getCachedPrompts({ includeGlobal: true });
+    const mergdPrompts = { ...cachedPrompts, ...appPrompts };
+    await setCachedPrompts(mergdPrompts, { isGlobal: true });
+    const cache = getLogStores(CacheKeys.CONFIG_STORE);
+    await cache.delete(CacheKeys.MCP_PROMPTS);
+    console.log(`Merged ${count} app-level prompts`);
+  } catch (error) {
+    console.error('Failed to merge app-level prompts:', error);
+    throw error;
+  }
 }
 
 /**
@@ -365,9 +414,9 @@ async function getCachedMCPPrompts(options = {}) {
     throw new Error('User ID is required for MCP prompts caching');
   }
 
-  const cache = getLogStores(CacheKeys.MCP_PROMPTS);
+  const cache = getLogStores(CacheKeys.CONFIG_STORE);
   let cacheKey;
-
+  console.log("get cached prompts 2", cache);
   if (promptName && serverName) {
     // Get specific prompt
     cacheKey = MCPCacheKeys.PROMPT(userId, serverName, promptName);
@@ -399,7 +448,7 @@ async function setCachedMCPPrompts(prompts, options = {}) {
     throw new Error('User ID is required for MCP prompts caching');
   }
 
-  const cache = getLogStores(CacheKeys.MCP_PROMPTS);
+  const cache = getLogStores(CacheKeys.CONFIG_STORE);
   let cacheKey;
 
   if (promptName && serverName) {
@@ -432,7 +481,7 @@ async function invalidateCachedMCPPrompts(options = {}) {
     throw new Error('User ID is required for MCP prompts cache invalidation');
   }
 
-  const cache = getLogStores(CacheKeys.MCP_PROMPTS);
+  const cache = getLogStores(CacheKeys.CONFIG_STORE);
   const keysToDelete = [];
 
   if (invalidateAll) {
@@ -464,4 +513,5 @@ module.exports = {
   invalidateCachedMCPPrompts,
   getCachedMCPPrompts,
   setCachedMCPPrompts,
+  mergeAppPrompts,
 };

@@ -232,6 +232,7 @@ export default function AgentPanel() {
   });
 
   const agentQuery = canEdit && expandedAgentQuery.data ? expandedAgentQuery : basicAgentQuery;
+  console.log("agentQuery", agentQuery.data)
 
   const models = useMemo(() => modelsQuery.data ?? {}, [modelsQuery.data]);
   const methods = useForm<AgentForm>({
@@ -357,6 +358,7 @@ export default function AgentPanel() {
 
       // Clear the ref after use
       previousVersionRef.current = undefined;
+      localStorage.removeItem('agent-prompts');
     },
     onError: (err) => {
       const error = err as Error;
@@ -370,7 +372,8 @@ export default function AgentPanel() {
   });
 
   const create = useCreateAgentMutation({
-    onSuccess: async (data) => {
+    onSuccess: (data) => {
+      console.log('Created agent:', data);
       setCurrentAgentId(data.id);
       showToast({
         message: `${localize('com_assistants_create_success')} ${
@@ -400,8 +403,12 @@ export default function AgentPanel() {
   });
 
   const onSubmit = useCallback(
-    async (data: AgentForm) => {
+    (data: AgentForm) => {
+      console.log("on submit agen panel", data);
       const tools = data.tools ?? [];
+      const mcp_prompts = data.mcp_prompts ?? [];
+
+      console.log("prompts on submit", mcp_prompts, Array.isArray(mcp_prompts));
 
       if (data.execute_code === true) {
         tools.push(Tools.execute_code);

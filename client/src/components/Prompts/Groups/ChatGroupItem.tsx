@@ -137,6 +137,8 @@ function ChatGroupItem({
         open={isVariableDialogOpen}
         onClose={() => setVariableDialogOpen(false)}
         group={group}
+        mcpPrompt={null}
+        mcp={undefined}
       />
     </>
   );

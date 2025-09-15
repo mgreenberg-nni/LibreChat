@@ -156,12 +156,28 @@ export const getMCPConnectionStatus = (): Promise<q.MCPConnectionStatusResponse>
 export const getMCPServerConnectionStatus = (
   serverName: string,
 ): Promise<q.MCPServerConnectionStatusResponse> => {
+    console.log("connection statust")
   return request.get(endpoints.mcpServerConnectionStatus(serverName));
 };
 
 export const getMCPAuthValues = (serverName: string): Promise<q.MCPAuthValuesResponse> => {
   return request.get(endpoints.mcpAuthValues(serverName));
 };
+
+export function getMCPPromptGroup(serverName: string): Promise<q.TMCPPromptArgument> {
+  console.log("get mcp prompt vales")
+  return request.get(endpoints.mcpPromptGroup(serverName));
+}
+
+export function getMCPPrompt(serverName: string): Promise<q.MCPPromptResponse> {
+  console.log("get mcp prompt")
+  return request.get(endpoints.mcpPrompt(serverName));
+}
+
+export function allMCPPrompts(): Promise<q.MCPPromptResponseArray> {
+  console.log("get all mcp prompt")
+  return request.get(endpoints.getAllMCPPrompts());
+}
 
 export function cancelMCPOAuth(serverName: string): Promise<m.CancelMCPOAuthResponse> {
   return request.post(endpoints.cancelMCPOAuth(serverName), {});

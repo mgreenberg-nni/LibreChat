@@ -65,7 +65,7 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
 
           resetCurrentArtifactId();
           setVisible(true);
-
+          console.log("artifact", artifact.id, "artifacts", artifacts);
           if (artifacts?.[artifact.id] == null) {
             setArtifacts(visibleArtifacts);
           }

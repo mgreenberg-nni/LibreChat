@@ -8,7 +8,7 @@ import rehypeHighlight from 'rehype-highlight';
 import { replaceSpecialVars } from 'librechat-data-provider';
 import { TextareaAutosize, InputCombobox, Button } from '@librechat/client';
 import { useForm, useFieldArray, Controller, useWatch } from 'react-hook-form';
-import type { TPromptGroup } from 'librechat-data-provider';
+import type { TPromptGroup, MCPPromptResponse } from 'librechat-data-provider';
 import { codeNoExecution } from '~/components/Chat/Messages/Content/MarkdownComponents';
 import { cn, wrapVariable, defaultTextProps, extractVariableInfo } from '~/utils';
 import { useAuthContext, useLocalize, useSubmitMessage } from '~/hooks';
@@ -63,10 +63,14 @@ const parseFieldConfig = (variable: string): FieldConfig => {
 
 export default function VariableForm({
   group,
+  mcpPrompt,
   onClose,
+  mcp,
 }: {
   group: TPromptGroup;
+  mcpPrompt?: MCPPromptResponse;
   onClose: () => void;
+  mcp?: boolean | null;
 }) {
   const localize = useLocalize();
   const { user } = useAuthContext();

@@ -1,5 +1,5 @@
 const { logger } = require('@librechat/data-schemas');
-const { mergeAppTools, getAppConfig } = require('./Config');
+const { mergeAppTools, getAppConfig, mergeAppPrompts } = require('./Config');
 const { createMCPManager } = require('~/config');
 
 /**
@@ -17,6 +17,11 @@ async function initializeMCPs() {
   try {
     const mcpTools = (await mcpManager.getAppToolFunctions()) || {};
     await mergeAppTools(mcpTools);
+    const mcpPrompts = mcpManager.getAppMCPPrompts() || {};
+    console.log("appConfig", appConfig);
+    await mergeAppPrompts(mcpPrompts);
+    console.log("available Prompts", mcpPrompts);
+    logger.debug('Cleared tools array cache after MCP initialization');
 
     logger.info(
       `MCP servers initialized successfully. Added ${Object.keys(mcpTools).length} MCP tools.`,

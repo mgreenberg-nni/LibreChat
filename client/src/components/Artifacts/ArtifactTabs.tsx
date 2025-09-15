@@ -39,7 +39,15 @@ export default function ArtifactTabs({
   useAutoScroll({ ref: contentRef, content, isSubmitting });
 
   const { files, fileKey, template, sharedProps } = useArtifactProps({ artifact });
-
+  console.log("artofact tabs", artifact, files);
+  console.log("currentCode 1", currentCode);
+  console.log("artifact content", artifact.content);
+  if (currentCode === undefined) {
+    const artifactContent = JSON.stringify(artifact.content);
+    currentCode = JSON.parse(artifactContent);
+    console.log("currentCode", currentCode, artifactContent);
+    setCurrentCode(currentCode);
+  }
   return (
     <div className="flex h-full w-full flex-col">
       <Tabs.Content

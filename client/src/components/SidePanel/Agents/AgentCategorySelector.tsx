@@ -70,11 +70,11 @@ const AgentCategorySelector: React.FC<{ className?: string }> = ({ className }) 
       control={formContext.control}
       defaultValue="general"
       render={({ field }) => {
+
         // Sync category if needed (without using useEffect in render)
         syncCategory(field);
 
         const displayValue = getCategoryDisplayValue(field.value);
-
         return (
           <ControlCombobox
             selectedValue={field.value}

@@ -188,6 +188,10 @@ const PromptForm = () => {
     { enabled: hasAccess && !!promptId },
   );
 
+
+  console.log("prompts non-mcp", prompts);
+  console.log("group non-mcp", group);
+
   const { hasPermission, isLoading: permissionsLoading } = useResourcePermissions(
     ResourceType.PROMPTGROUP,
     group?._id || '',
@@ -206,6 +210,8 @@ const PromptForm = () => {
   const { handleSubmit, setValue, reset, watch } = methods;
   const promptText = watch('prompt');
 
+  console.log("prompt text 2", promptText);
+
   const selectedPrompt = useMemo(
     () => (prompts.length > 0 ? prompts[selectionIndex] : undefined),
     [prompts, selectionIndex],
@@ -214,6 +220,8 @@ const PromptForm = () => {
   const selectedPromptId = useMemo(() => selectedPrompt?._id, [selectedPrompt?._id]);
 
   const { groupsQuery } = usePromptGroupsContext();
+
+  console.log("groupsQuery", groupsQuery);
 
   const updateGroupMutation = useUpdatePromptGroup({
     onError: () => {
@@ -236,6 +244,7 @@ const PromptForm = () => {
       );
     },
     onSuccess(data) {
+      console.log("data from addPromptToGroupMutation", data, data.prompt);
       if (alwaysMakeProd && data.prompt._id != null && data.prompt._id && data.prompt.groupId) {
         makeProductionMutation.mutate({
           id: data.prompt._id,
@@ -254,6 +263,7 @@ const PromptForm = () => {
 
   const onSave = useCallback(
     (value: string) => {
+      console.log("on save", value)
       if (!canEdit) {
         return;
       }
@@ -278,7 +288,8 @@ const PromptForm = () => {
           prompt: value,
         },
       };
-
+      console.log("temps prompt", tempPrompt, selectedPrompt);
+      console.log("value?", value, selectedPrompt.prompt)
       if (value === selectedPrompt.prompt) {
         return;
       }
@@ -449,6 +460,7 @@ const PromptForm = () => {
                       name="prompt"
                       isEditing={isEditing}
                       setIsEditing={(value) => canEdit && setIsEditing(value)}
+                      promptValue={group?.productionPrompt?.prompt || promptText}
                     />
                     <PromptVariables promptText={promptText} />
                     <Description

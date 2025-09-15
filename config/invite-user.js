@@ -1,11 +1,11 @@
 const path = require('path');
 const mongoose = require('mongoose');
-const { checkEmailConfig } = require('@librechat/api');
-const { User } = require('@librechat/data-schemas').createModels(mongoose);
 require('module-alias')({ base: path.resolve(__dirname, '..', 'api') });
+const { sendEmail } = require('~/server/utils');
+const { checkEmailConfig } = require('@librechat/api');
 const { askQuestion, silentExit } = require('./helpers');
 const { createInvite } = require('~/models/inviteUser');
-const { sendEmail } = require('~/server/utils');
+const { User } = require('@librechat/data-schemas').createModels(mongoose);
 const connect = require('./connect');
 
 (async () => {
@@ -58,11 +58,30 @@ const connect = require('./connect');
     silentExit(0);
   }
 
+  let emailToName = '';
+  if (process.argv.length >= 4) {
+    emailToName = process.argv[3];
+  }
+  if (!emailToName) {
+    emailToName = await askQuestion('Email Recipient Name:');
+  }
+
+  let subject = '';
+  if (process.argv.length >= 5) {
+    subject = process.argv[4];
+  }
+  if (!subject) {
+    subject = await askQuestion('Email Subject:');
+  }
+
+  subject = subject || `Invite to join ${appName}!`;
+
   try {
     await sendEmail({
       email: email,
-      subject: `Invite to join ${appName}!`,
+      subject: subject,
       payload: {
+        name: emailToName,
         appName: appName,
         inviteLink: inviteLink,
         year: new Date().getFullYear(),

@@ -44,8 +44,11 @@ function getProviderConfig({ provider, appConfig }) {
   let overrideProvider = provider;
   /** @type {TEndpoint | undefined} */
   let customEndpointConfig;
-
-  if (!getOptions && providerConfigMap[provider.toLowerCase()] != null) {
+  console.log("provider", provider, getOptions);
+  // if(!provider){
+  //   provider = 'openAI';
+  // }
+  if (!getOptions && providerConfigMap[provider?.toLowerCase()] != null) {
     overrideProvider = provider.toLowerCase();
     getOptions = providerConfigMap[overrideProvider];
   } else if (!getOptions) {

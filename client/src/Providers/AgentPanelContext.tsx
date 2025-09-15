@@ -4,7 +4,7 @@ import type { MCP, Action, TPlugin } from 'librechat-data-provider';
 import type { AgentPanelContextType, MCPServerInfo } from '~/common';
 import {
   useAvailableToolsQuery,
-  useGetActionsQuery,
+  useGetActionsQuery, useGetAllMCPPrompts,
   useGetStartupConfig,
   useMCPToolsQuery,
 } from '~/data-provider';
@@ -15,6 +15,7 @@ const AgentPanelContext = createContext<AgentPanelContextType | undefined>(undef
 
 export function useAgentPanelContext() {
   const context = useContext(AgentPanelContext);
+  //localStorage.removeItem('agent-prompts');
   if (context === undefined) {
     throw new Error('useAgentPanelContext must be used within an AgentPanelProvider');
   }
@@ -40,6 +41,8 @@ export function AgentPanelProvider({ children }: { children: React.ReactNode }) 
   const { data: mcpData } = useMCPToolsQuery({
     enabled: !isEphemeralAgent(agent_id) && startupConfig?.mcpServers != null,
   });
+
+  const { data: allMCPPrompts } = useGetAllMCPPrompts();
 
   const { agentsConfig, endpointsConfig } = useGetAgentsConfig();
   const mcpServerNames = useMemo(
@@ -107,12 +110,23 @@ export function AgentPanelProvider({ children }: { children: React.ReactNode }) 
       });
     }
 
+      const mcp_prompts = Object.values(allMCPPrompts || {}).map((prompt) => ({
+        name: prompt.name,
+        arguments: prompt.arguments,
+        mcpServerName: prompt.mcpServerName,
+        promptKey: prompt.name + '_mcp_' + prompt.mcpServerName,
+        description: prompt.description,
+      }));
+
+      console.log("mcp prompts in context", mcp_prompts);
+
     return serversMap;
-  }, [mcpData, localize, mcpServerNames, connectionStatus]);
+  }, [mcpServerNames, mcpData.servers, allMCPPrompts, localize, connectionStatus]);
 
   const value: AgentPanelContextType = {
     mcp,
     mcps,
+    mcp_prompts,
     action,
     setMcp,
     actions,

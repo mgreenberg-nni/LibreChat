@@ -26,6 +26,7 @@ const { checkBalance } = require('~/models/balanceMethods');
 const { truncateToolCallOutputs } = require('./prompts');
 const { getFiles } = require('~/models/File');
 const TextStream = require('./TextStream');
+const { logger } = require('~/config');
 
 class BaseClient {
   constructor(apiKey, options = {}) {
@@ -123,15 +124,13 @@ class BaseClient {
    * If a correction to the token usage is needed, the method should return an object with the corrected token counts.
    * Should only be used if `recordCollectedUsage` was not used instead.
    * @param {string} [model]
-   * @param {AppConfig['balance']} [balance]
    * @param {number} promptTokens
    * @param {number} completionTokens
    * @returns {Promise<void>}
    */
-  async recordTokenUsage({ model, balance, promptTokens, completionTokens }) {
+  async recordTokenUsage({ model, promptTokens, completionTokens }) {
     logger.debug('[BaseClient] `recordTokenUsage` not implemented.', {
       model,
-      balance,
       promptTokens,
       completionTokens,
     });
@@ -146,6 +145,7 @@ class BaseClient {
    */
   async fetch(_url, init) {
     let url = _url;
+    console.log("fetch", init);
     if (this.options.directEndpoint) {
       url = this.options.reverseProxyUrl;
     }
@@ -190,10 +190,10 @@ class BaseClient {
   }
 
   async setMessageOptions(opts = {}) {
+    // console.log("opts", opts)
     if (opts && opts.replaceOptions) {
       this.setOptions(opts);
     }
-
     const [overrideConvoId, overrideUserMessageId] = this.processOverideIds();
     const { isEdited, isContinued } = opts;
     const user = opts.user ?? null;
@@ -584,12 +584,12 @@ class BaseClient {
   }
 
   async sendMessage(message, opts = {}) {
-    const appConfig = this.options.req?.config;
     /** @type {Promise<TMessage>} */
     let userMessagePromise;
     const { user, head, isEdited, conversationId, responseMessageId, saveOptions, userMessage } =
       await this.handleStartMethods(message, opts);
-
+      //console.log("head sendMessage", head)
+      //console.log("saveOptions sendMessage", opts)
     if (opts.progressCallback) {
       opts.onProgress = opts.progressCallback.call(null, {
         ...(opts.progressOptions ?? {}),
@@ -605,6 +605,7 @@ class BaseClient {
     // When this is an edit, all messages are already in currentMessages, both user and response
     if (isEdited) {
       let latestMessage = this.currentMessages[this.currentMessages.length - 1];
+      console.log("latestMessage", this.options);
       if (!latestMessage) {
         latestMessage = {
           messageId: responseMessageId,
@@ -633,6 +634,7 @@ class BaseClient {
     } else {
       this.currentMessages.push(userMessage);
     }
+    console.log("build already mess");
 
     /**
      * When the userMessage is pushed to currentMessages, the parentMessage is the userMessageId.
@@ -671,9 +673,9 @@ class BaseClient {
       }
     }
 
-    const balanceConfig = getBalanceConfig(appConfig);
+    const balance = this.options.req?.app?.locals?.balance;
     if (
-      balanceConfig?.enabled &&
+      balance?.enabled &&
       supportsBalanceCheck[this.options.endpointType ?? this.options.endpoint]
     ) {
       await checkBalance({
@@ -710,7 +712,7 @@ class BaseClient {
       ...(this.metadata ?? {}),
       metadata,
     };
-
+      console.log("responseMEssage",responseMessage)
     if (typeof completion === 'string') {
       responseMessage.text = completion;
     } else if (
@@ -722,6 +724,7 @@ class BaseClient {
 
       if (!opts.editedContent || this.currentMessages.length === 0) {
         responseMessage.content = completion;
+        console.log("completion", completion);
       } else {
         const latestMessage = this.currentMessages[this.currentMessages.length - 1];
         if (!latestMessage?.content) {
@@ -772,7 +775,6 @@ class BaseClient {
           usage,
           promptTokens,
           completionTokens,
-          balance: balanceConfig,
           model: responseMessage.model,
         });
       }
@@ -953,6 +955,10 @@ class BaseClient {
       ...endpointOptions,
     };
 
+    if(fieldsToKeep.thinking){
+      fieldsToKeep.thinking = fieldsToKeep.thinking.type == 'enabled' ? true : false;
+    }
+
     const existingConvo =
       this.fetchedConvo === true
         ? null
@@ -975,7 +981,12 @@ class BaseClient {
         }
       }
     }
-    console.log("fieldsToKeep", fieldsToKeep)
+    // console.log("this.options", this.options?.req);
+
+    if (fieldsToKeep.thinking) {
+      fieldsToKeep.budget_tokens = fieldsToKeep.thinking.budget_tokens;
+      fieldsToKeep.thinking = fieldsToKeep.thinking.enabled ? true : false;
+    }
     const conversation = await saveConvo(this.options?.req, fieldsToKeep, {
       context: 'api/app/clients/BaseClient.js - saveMessageToDatabase #saveConvo',
       unsetFields,
@@ -1096,17 +1107,24 @@ class BaseClient {
       tokensPerMessage = 4;
       tokensPerName = -1;
     }
-
+    console.log(message);
+    let thinkingSet = false;
     const processValue = (value) => {
       if (Array.isArray(value)) {
         for (let item of value) {
+          console.log("value", item, value);
+          logger.debug('[token count Base Client]', item);
           if (
             !item ||
             !item.type ||
-            item.type === ContentTypes.THINK ||
             item.type === ContentTypes.ERROR ||
             item.type === ContentTypes.IMAGE_URL
           ) {
+            continue;
+          }
+
+          if (item.type === ContentTypes.THINK) {
+            thinkingSet = true;
             continue;
           }
 
@@ -1121,7 +1139,20 @@ class BaseClient {
               numTokens += this.getTokenCount(args);
             }
 
-            const output = item.tool_call?.output || '';
+            let output = item.tool_call?.output || '';
+            const outputParsed = JSON.parse(output);
+            console.log("thinkingSet", thinkingSet)
+            console.log("baseclient, tool output", outputParsed[0])
+            // if (outputParsed[0].type == 'text') {
+            //   let thinkingString = {
+            //     type: 'thinking',
+            //     thinking: '',
+            //   };
+            //   outputParsed.unshift(thinkingString);
+            //   console.log("outputParsed", outputParsed);
+            //   output = JSON.stringify(outputParsed);
+            // }
+
             if (output != null && output && typeof output === 'string') {
               numTokens += this.getTokenCount(output);
             }
@@ -1153,6 +1184,7 @@ class BaseClient {
         numTokens += tokensPerName;
       }
     }
+     console.log("message baseclient.js", message, thinkingSet);
     return numTokens;
   }
 

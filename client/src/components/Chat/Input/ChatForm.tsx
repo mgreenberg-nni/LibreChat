@@ -131,7 +131,7 @@ const ChatForm = memo(({ index = 0 }: { index?: number }) => {
     conversationId,
     isSubmitting: isSubmitting || isSubmittingAdded,
   });
-  // const { isSubmitting } = methods.formState;
+
   const { submitMessage, submitPrompt } = useSubmitMessage();
 
   const handleKeyUp = useHandleKeyUp({
@@ -180,20 +180,20 @@ const ChatForm = memo(({ index = 0 }: { index?: number }) => {
     }
   }, [isEditingBadges, badges, backupBadges.length]);
 
-  useEffect(() => {
-    if (!isSubmitting && !isSubmittingAdded && !hasHandledSubmit.current) {
-      hasHandledSubmit.current = true;
+  // useEffect(() => {
+  //   if (!isSubmitting && !isSubmittingAdded && !hasHandledSubmit.current) {
+  //     hasHandledSubmit.current = true;
 
-      // This runs when both are false (not submitting)
-      console.log('Textarea value when not submitting:', textValue);
-      methods.setValue('text', textValue, { shouldValidate: true });
-      //isSubmittingAdded = true;
-      // You can add any logic you want here
-    }
-    if (isSubmitting || isSubmittingAdded) {
-      hasHandledSubmit.current = false;
-    }
-  }, [isSubmitting, isSubmittingAdded, methods, textValue]);
+  //     // This runs when both are false (not submitting)
+  //     console.log('Textarea value when not submitting:', textValue);
+  //     methods.setValue('text', textValue, { shouldValidate: true });
+  //     //isSubmittingAdded = true;
+  //     // You can add any logic you want here
+  //   }
+  //   if (isSubmitting || isSubmittingAdded) {
+  //     hasHandledSubmit.current = false;
+  //   }
+  // }, [isSubmitting, isSubmittingAdded, methods, textValue]);
 
   const handleSaveBadges = useCallback(() => {
     setIsEditingBadges(false);
