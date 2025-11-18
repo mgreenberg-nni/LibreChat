@@ -145,7 +145,7 @@ class BaseClient {
    */
   async fetch(_url, init) {
     let url = _url;
-    console.log("fetch", init);
+    console.log('fetch', init);
     if (this.options.directEndpoint) {
       url = this.options.reverseProxyUrl;
     }
@@ -588,8 +588,8 @@ class BaseClient {
     let userMessagePromise;
     const { user, head, isEdited, conversationId, responseMessageId, saveOptions, userMessage } =
       await this.handleStartMethods(message, opts);
-      //console.log("head sendMessage", head)
-      //console.log("saveOptions sendMessage", opts)
+    //console.log("head sendMessage", head)
+    //console.log("saveOptions sendMessage", opts)
     if (opts.progressCallback) {
       opts.onProgress = opts.progressCallback.call(null, {
         ...(opts.progressOptions ?? {}),
@@ -605,7 +605,7 @@ class BaseClient {
     // When this is an edit, all messages are already in currentMessages, both user and response
     if (isEdited) {
       let latestMessage = this.currentMessages[this.currentMessages.length - 1];
-      console.log("latestMessage", this.options);
+      console.log('latestMessage', this.options);
       if (!latestMessage) {
         latestMessage = {
           messageId: responseMessageId,
@@ -634,7 +634,7 @@ class BaseClient {
     } else {
       this.currentMessages.push(userMessage);
     }
-    console.log("build already mess");
+    console.log('build already mess');
 
     /**
      * When the userMessage is pushed to currentMessages, the parentMessage is the userMessageId.
@@ -712,7 +712,7 @@ class BaseClient {
       ...(this.metadata ?? {}),
       metadata,
     };
-      console.log("responseMEssage",responseMessage)
+    console.log('responseMEssage', responseMessage);
     if (typeof completion === 'string') {
       responseMessage.text = completion;
     } else if (
@@ -724,7 +724,7 @@ class BaseClient {
 
       if (!opts.editedContent || this.currentMessages.length === 0) {
         responseMessage.content = completion;
-        console.log("completion", completion);
+        console.log('completion', completion);
       } else {
         const latestMessage = this.currentMessages[this.currentMessages.length - 1];
         if (!latestMessage?.content) {
@@ -955,7 +955,7 @@ class BaseClient {
       ...endpointOptions,
     };
 
-    if(fieldsToKeep.thinking){
+    if (fieldsToKeep.thinking) {
       fieldsToKeep.thinking = fieldsToKeep.thinking.type == 'enabled' ? true : false;
     }
 
@@ -1112,7 +1112,7 @@ class BaseClient {
     const processValue = (value) => {
       if (Array.isArray(value)) {
         for (let item of value) {
-          console.log("value", item, value);
+          console.log('value base client', item, value);
           logger.debug('[token count Base Client]', item);
           if (
             !item ||
@@ -1140,9 +1140,10 @@ class BaseClient {
             }
 
             let output = item.tool_call?.output || '';
-            const outputParsed = JSON.parse(output);
-            console.log("thinkingSet", thinkingSet)
-            console.log("baseclient, tool output", outputParsed[0])
+            // const outputParsed = JSON.parse(output);
+
+            // console.log("thinkingSet", thinkingSet)
+            // console.log("baseclient, tool output", outputParsed[0])
             // if (outputParsed[0].type == 'text') {
             //   let thinkingString = {
             //     type: 'thinking',
@@ -1184,7 +1185,7 @@ class BaseClient {
         numTokens += tokensPerName;
       }
     }
-     console.log("message baseclient.js", message, thinkingSet);
+    console.log('message baseclient.js', message, thinkingSet);
     return numTokens;
   }
 

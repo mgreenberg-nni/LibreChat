@@ -44,6 +44,22 @@ export function AgentPanelProvider({ children }: { children: React.ReactNode }) 
 
   const { data: allMCPPrompts } = useGetAllMCPPrompts();
 
+  const mcp_prompts = Object.values(allMCPPrompts || {}).map((prompt) => {
+    const p = prompt as {
+      name: string;
+      arguments: any;
+      mcpServerName: string;
+      description?: string;
+    };
+    return {
+      name: p.name,
+      arguments: p.arguments,
+      mcpServerName: p.mcpServerName,
+      promptKey: p.name + '_mcp_' + p.mcpServerName,
+      description: p.description,
+    };
+  });
+
   const { agentsConfig, endpointsConfig } = useGetAgentsConfig();
   const mcpServerNames = useMemo(
     () => Object.keys(startupConfig?.mcpServers ?? {}),

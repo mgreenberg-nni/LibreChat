@@ -1,0 +1,408 @@
+import { useRef, useEffect, useState, useCallback } from 'react';
+import * as Tabs from '@radix-ui/react-tabs';
+import type { SandpackPreviewRef, CodeEditorRef } from '@codesandbox/sandpack-react';
+import type { Artifact } from '~/common';
+import { useEditorContext, useArtifactsContext } from '~/Providers';
+import { useChatContext } from '~/Providers';
+import useArtifactProps from '~/hooks/Artifacts/useArtifactProps';
+import { useAutoScroll } from '~/hooks/Artifacts/useAutoScroll';
+import { ArtifactCodeEditor } from './ArtifactCodeEditor';
+import { useGetStartupConfig } from '~/data-provider';
+import { ArtifactPreview } from './ArtifactPreview';
+import { cn } from '~/utils';
+import { useRecoilState } from 'recoil';
+import { useSubmitMessage } from '~/hooks';
+import { artifactsState } from '~/store/artifacts';
+import { artifactCache } from './ArtifactCache';
+
+export default function ArtifactTabs({
+  artifact,
+  isMermaid,
+  editorRef,
+  previewRef,
+}: {
+  artifact: Artifact;
+  isMermaid: boolean;
+  editorRef: React.MutableRefObject<CodeEditorRef>;
+  previewRef: React.MutableRefObject<SandpackPreviewRef>;
+}) {
+  const { isSubmitting } = useArtifactsContext();
+  const { currentCode, setCurrentCode } = useEditorContext();
+  const { data: startupConfig } = useGetStartupConfig();
+  const { latestMessage } = useChatContext();
+  const [_artifacts, setArtifacts] = useRecoilState(artifactsState);
+
+  const lastIdRef = useRef<string | null>(null);
+  const lastProcessedMessageRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (artifact.id !== lastIdRef.current) {
+      setCurrentCode(undefined);
+    }
+    lastIdRef.current = artifact.id;
+  }, [setCurrentCode, artifact.id]);
+
+  // Reload preview when artifact content changes
+  const [previewKey, setPreviewKey] = useState(0);
+
+  useEffect(() => {
+    if (artifact.content) {
+      setPreviewKey((prev) => prev + 1);
+    }
+  }, [artifact.content]);
+
+  /**
+   * Intelligent partial update system
+   * Merges new code with existing artifact content using cached selection context
+   */
+  /**
+   * Calculate similarity between two strings (0-1 score)
+   */
+  const calculateSimilarity = useCallback((str1: string, str2: string): number => {
+    if (str1 === str2) return 1;
+    if (str1.length === 0 || str2.length === 0) return 0;
+
+    const longer = str1.length > str2.length ? str1 : str2;
+    const shorter = str1.length > str2.length ? str2 : str1;
+
+    if (longer.length === 0) return 1;
+
+    const editDistance = calculateEditDistance(longer, shorter);
+    return (longer.length - editDistance) / longer.length;
+  }, []);
+
+  /**
+   * Calculate edit distance between two strings
+   */
+  const calculateEditDistance = useCallback((str1: string, str2: string): number => {
+    const matrix = Array(str2.length + 1)
+      .fill(null)
+      .map(() => Array(str1.length + 1).fill(null));
+
+    for (let i = 0; i <= str1.length; i++) matrix[0][i] = i;
+    for (let j = 0; j <= str2.length; j++) matrix[j][0] = j;
+
+    for (let j = 1; j <= str2.length; j++) {
+      for (let i = 1; i <= str1.length; i++) {
+        const indicator = str1[i - 1] === str2[j - 1] ? 0 : 1;
+        matrix[j][i] = Math.min(
+          matrix[j][i - 1] + 1, // deletion
+          matrix[j - 1][i] + 1, // insertion
+          matrix[j - 1][i - 1] + indicator, // substitution
+        );
+      }
+    }
+
+    return matrix[str2.length][str1.length];
+  }, []);
+
+  const applyPartialUpdate = useCallback(
+    (originalContent: string, updateContent: string, artifactId: string): string => {
+      console.log('🔧 [ArtifactTabs] Applying intelligent partial update');
+
+      // Get cached selection context
+      const cachedSelection = artifactCache.getSelection(artifactId);
+      const cachedContent = artifactCache.getContent(artifactId);
+
+      if (cachedSelection && cachedSelection.startLine >= 0 && cachedSelection.endLine >= 0) {
+        console.log('🎯 [ArtifactTabs] Using cached selection for partial update:', {
+          startLine: cachedSelection.startLine,
+          endLine: cachedSelection.endLine,
+          hasContent: !!cachedContent?.content,
+        });
+
+        // Use the most recent content as base (from cache or original)
+        const baseContent = cachedContent?.content || originalContent;
+        const lines = baseContent.split('\n');
+        const updateLines = updateContent.split('\n');
+
+        // Apply section-based update
+        const startIndex = Math.max(0, cachedSelection.startLine);
+        const endIndex = Math.min(lines.length - 1, cachedSelection.endLine);
+
+        if (startIndex <= endIndex) {
+          const before = lines.slice(0, startIndex);
+          const after = lines.slice(endIndex + 1);
+          const mergedContent = [...before, ...updateLines, ...after].join('\n');
+
+          console.log('✂️ [ArtifactTabs] Section-based update applied:', {
+            beforeLines: before.length,
+            updatedLines: updateLines.length,
+            afterLines: after.length,
+            totalLines: mergedContent.split('\n').length,
+          });
+
+          return mergedContent;
+        }
+      }
+
+      // Fallback to intelligent diff-based merging if no cached selection
+      console.log('🔀 [ArtifactTabs] No cached selection, attempting smart merge');
+
+      // Try to find common sections to preserve context
+      const originalLines = originalContent.split('\n');
+      const updateLines = updateContent.split('\n');
+
+      // Simple heuristic: if update is significantly smaller, it might be a partial change
+      if (updateLines.length < originalLines.length * 0.8) {
+        // Try to find the best insertion point by looking for similar content
+        let bestMatch = -1;
+        let bestScore = 0;
+
+        for (let i = 0; i <= originalLines.length - updateLines.length; i++) {
+          let score = 0;
+          for (let j = 0; j < Math.min(3, updateLines.length); j++) {
+            if (i + j < originalLines.length) {
+              const similarity = calculateSimilarity(
+                originalLines[i + j].trim(),
+                updateLines[j].trim(),
+              );
+              score += similarity;
+            }
+          }
+          if (score > bestScore) {
+            bestScore = score;
+            bestMatch = i;
+          }
+        }
+
+        // If we found a good match, replace that section
+        if (bestMatch >= 0 && bestScore > 0.6) {
+          const before = originalLines.slice(0, bestMatch);
+          const after = originalLines.slice(bestMatch + updateLines.length);
+          const smartMerged = [...before, ...updateLines, ...after].join('\n');
+
+          console.log('🧠 [ArtifactTabs] Smart merge applied at line', bestMatch);
+          return smartMerged;
+        }
+      }
+
+      // Final fallback: return the update content
+      console.log('📄 [ArtifactTabs] Using full content replacement');
+      return updateContent;
+    },
+    [calculateSimilarity, calculateEditDistance],
+  );
+
+  /**
+   * Calculate similarity between two strings (0-1 score)
+   */
+  const calculateSimilarity = (str1: string, str2: string): number => {
+    if (str1 === str2) return 1;
+    if (str1.length === 0 || str2.length === 0) return 0;
+
+    const longer = str1.length > str2.length ? str1 : str2;
+    const shorter = str1.length > str2.length ? str2 : str1;
+
+    if (longer.length === 0) return 1;
+
+    const editDistance = calculateEditDistance(longer, shorter);
+    return (longer.length - editDistance) / longer.length;
+  };
+
+  /**
+   * Calculate edit distance between two strings
+   */
+  const calculateEditDistance = (str1: string, str2: string): number => {
+    const matrix = Array(str2.length + 1)
+      .fill(null)
+      .map(() => Array(str1.length + 1).fill(null));
+
+    for (let i = 0; i <= str1.length; i++) matrix[0][i] = i;
+    for (let j = 0; j <= str2.length; j++) matrix[j][0] = j;
+
+    for (let j = 1; j <= str2.length; j++) {
+      for (let i = 1; i <= str1.length; i++) {
+        const indicator = str1[i - 1] === str2[j - 1] ? 0 : 1;
+        matrix[j][i] = Math.min(
+          matrix[j][i - 1] + 1, // deletion
+          matrix[j - 1][i] + 1, // insertion
+          matrix[j - 1][i - 1] + indicator, // substitution
+        );
+      }
+    }
+
+    return matrix[str2.length][str1.length];
+  };
+
+  // Handle artifact updates from :::artifactupdate messages
+  useEffect(() => {
+    if (!latestMessage?.content || !latestMessage.messageId) return;
+
+    // Skip if already processed
+    if (latestMessage.messageId === lastProcessedMessageRef.current) return;
+
+    // Only process text content that contains artifactupdate
+    const updateItem = Array.isArray(latestMessage.content)
+      ? latestMessage.content.find(
+          (item: any) =>
+            item.type === 'text' &&
+            typeof item.text === 'string' &&
+            item.text.includes(':::artifactupdate'),
+        )
+      : null;
+
+    if (!updateItem) return;
+
+    // Extract identifier to check if this update is for THIS artifact
+    const identifierMatch = (updateItem as any).text.match(
+      /:::artifactupdate[^{]*\{[^}]*identifier=(?:"([^"]+)"|([^"\s}]+))/,
+    );
+    const updateIdentifier = identifierMatch ? identifierMatch[1] || identifierMatch[2] : null;
+
+    // Only update if this is specifically for this artifact
+    if (updateIdentifier !== artifact.identifier) {
+      console.log('🚫 [ArtifactTabs] Update not for this artifact, skipping:', {
+        updateIdentifier,
+        artifactIdentifier: artifact.identifier,
+        artifactId: artifact.id,
+      });
+      return;
+    }
+
+    // Extract the updated content
+    const contentMatch = (updateItem as any).text.match(
+      /:::artifactupdate[^:]*:::\s*([\s\S]*?)\s*:::/,
+    );
+    if (!contentMatch) return;
+
+    let updatedContent = contentMatch[1].trim();
+
+    // Extract from code block if present
+    const codeBlockMatch = updatedContent.match(/```(?:\w+)?\s*([\s\S]*?)```/);
+    if (codeBlockMatch) {
+      updatedContent = codeBlockMatch[1].trim();
+    }
+
+        if (updatedContent && updatedContent !== artifact.content) {
+      console.log('🔄 [ArtifactTabs] Processing intelligent partial update for:', artifact.identifier);
+
+      // Apply intelligent partial update
+      const mergedContent = applyPartialUpdate(
+        artifact.content || '',
+        updatedContent,
+        artifact.id,
+      );
+
+      // Update the artifact with the merged content
+      const updatedArtifact = {
+        ...artifact,
+        content: mergedContent,
+        lastUpdateTime: Date.now(),
+        isUpdate: true,
+      };
+
+      // Update the artifact in place (intelligent merge, not replacement)
+      setArtifacts((prevArtifacts) => ({
+        ...prevArtifacts,
+        [artifact.id]: updatedArtifact,
+      }));
+
+      // Update the current code in the editor
+      setCurrentCode(mergedContent);
+
+      // Cache the merged content for future updates
+      artifactCache.setContent(artifact.id, mergedContent, {
+        title: artifact.title,
+        type: artifact.type,
+        identifier: artifact.identifier,
+        source: 'directive',
+      });
+
+      console.log('✅ [ArtifactTabs] Successfully applied intelligent update:', {
+        artifactId: artifact.id,
+        originalLength: artifact.content?.length || 0,
+        updateLength: updatedContent.length,
+        mergedLength: mergedContent.length,
+      });
+    }
+
+    // Mark this message as processed
+    lastProcessedMessageRef.current = latestMessage.messageId;
+  }, [latestMessage, artifact, setArtifacts, applyPartialUpdate, setCurrentCode]);
+
+  // Update currentCode when artifact content changes
+  useEffect(() => {
+    if (
+      currentCode === undefined ||
+      (artifact.content && currentCode !== artifact.content)
+    ) {
+      setCurrentCode(artifact.content);
+    }
+  }, [artifact.content, currentCode, setCurrentCode]);
+
+  const { submitMessage } = useSubmitMessage();
+  const content = artifact.content ?? '';
+  const contentRef = useRef<HTMLDivElement>(null);
+  useAutoScroll({ ref: contentRef, content, isSubmitting });
+  const { files, fileKey, template, sharedProps } = useArtifactProps({ artifact });
+
+  // Handle selection submissions from the CodeEditor component
+  const handleSelectionSubmit = useCallback((messageData: any) => {
+    const isUpdateRequest = messageData.isArtifactUpdate === true;
+
+    const systemInstructions = isUpdateRequest
+      ? `You are helping edit code in an artifact. 
+When providing your updated code, use the artifactupdate directive format:
+
+:::artifactupdate{identifier="${artifact.identifier}" type="${artifact.type || 'text/html'}" title="${artifact.title || 'Updated Artifact'}"}
+\`\`\`
+// your updated code here
+\`\`\`
+:::
+
+IMPORTANT: 
+- Use the exact identifier "${artifact.identifier}" from the existing artifact
+- Only include the portion of code that should replace the selected section
+- Do not include explanations before the artifactupdate directive`
+      : `You are helping with code. If you want to provide updated code that should replace the original, use the artifactupdate directive format:
+
+:::artifactupdate{identifier="${artifact.identifier}" type="${artifact.type || 'text/html'}" title="${artifact.title || 'Updated Artifact'}"}
+\`\`\`
+// your updated code here  
+\`\`\`
+:::`;
+
+    submitMessage({
+      text: messageData.message,
+      artifactInfo: {
+        artifactId: artifact.id,
+        artifactType: artifact.type ?? '',
+      },
+      systemInstructions,
+    });
+  }, [artifact, submitMessage]);
+
+  return (
+    <>
+      <Tabs.Content value="code" id="artifacts-code" className={cn('flex-grow overflow-auto')}>
+        <div ref={contentRef}>
+          <ArtifactCodeEditor
+            files={files}
+            fileKey={fileKey}
+            template={template}
+            artifact={artifact}
+            editorRef={editorRef}
+            sharedProps={sharedProps}
+            onSelectionSubmit={handleSelectionSubmit}
+          />
+        </div>
+      </Tabs.Content>
+      <Tabs.Content
+        value="preview"
+        className={cn('flex-grow overflow-auto', isMermaid ? 'bg-[#282C34]' : 'bg-white')}
+        key={`preview-${previewKey}`}
+      >
+        <ArtifactPreview
+          files={files}
+          fileKey={fileKey}
+          template={template}
+          previewRef={previewRef}
+          sharedProps={sharedProps}
+          currentCode={currentCode}
+          startupConfig={startupConfig}
+        />
+      </Tabs.Content>
+    </>
+  );
+}

@@ -33,6 +33,7 @@ export default function Artifacts() {
   const [blurAmount, setBlurAmount] = useState(0);
   const dragStartY = useRef(0);
   const dragStartHeight = useRef(90);
+  const [refreshKey, setRefreshKey] = useState(0);
   const setArtifactsVisible = useSetRecoilState(store.artifactsVisibility);
   const resetCurrentArtifactId = useResetRecoilState(store.currentArtifactId);
 
@@ -87,7 +88,7 @@ export default function Artifacts() {
     setCurrentArtifactId,
   } = useArtifacts();
 
-  const handleDragStart = (e: React.PointerEvent) => {
+    const handleDragStart = (e: React.PointerEvent) => {
     setIsDragging(true);
     dragStartY.current = e.clientY;
     dragStartHeight.current = height;
@@ -127,16 +128,34 @@ export default function Artifacts() {
     }
   };
 
+  // Always use the display artifact (merged/cached if available)
+  const displayArtifact = currentArtifact;
   if (!currentArtifact || !isMounted) {
+    return null;
+  }
+
+  // Always use the display artifact (merged/cached if available)
+  const displayArtifact = currentArtifact;
+
+  if (displayArtifact === null || displayArtifact === undefined) {
     return null;
   }
 
   const handleRefresh = () => {
     setIsRefreshing(true);
-    const client = previewRef.current?.getClient();
-    if (client) {
-      client.dispatch({ type: 'refresh' });
+
+    // Refresh the preview client if we're on preview tab
+    if (activeTab === 'preview') {
+      const client = previewRef.current?.getClient();
+      if (client) {
+        client.dispatch({ type: 'refresh' });
+      }
     }
+
+    // Force re-render of the artifact content by updating the refresh key
+    // This ensures the latest artifact content is displayed
+    setRefreshKey((prev) => prev + 1);
+
     setTimeout(() => setIsRefreshing(false), 750);
   };
 
@@ -289,14 +308,15 @@ export default function Artifacts() {
             </div>
           </div>
 
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-primary">
-            <div className="absolute inset-0 flex flex-col">
-              <ArtifactTabs
-                artifact={currentArtifact}
-                editorRef={editorRef as React.MutableRefObject<CodeEditorRef>}
-                previewRef={previewRef as React.MutableRefObject<SandpackPreviewRef>}
-                isSharedConvo={isSharedConvo}
-              />
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-surface-primary">
+        <div className="absolute inset-0 flex flex-col">
+          <ArtifactTabs
+            key={refreshKey}
+            artifact={displayArtifact}
+            editorRef={editorRef as React.MutableRefObject<CodeEditorRef>}
+            previewRef={previewRef as React.MutableRefObject<SandpackPreviewRef>}
+            isSharedConvo={isSharedConvo}
+          />
             </div>
 
             <div
@@ -315,6 +335,14 @@ export default function Artifacts() {
               >
                 <Spinner size={24} />
               </div>
+            <div className="flex items-center gap-2">
+              <CopyCodeButton content={displayArtifact.content ?? ''} />
+              {/* Download Button */}
+              <DownloadArtifact artifact={displayArtifact} />
+              {/* Publish button */}
+              {/* <button className="border-0.5 min-w-[4rem] whitespace-nowrap rounded-md border-border-medium bg-[radial-gradient(ellipse,_var(--tw-gradient-stops))] from-surface-active from-50% to-surface-active px-3 py-1 text-xs font-medium text-text-primary transition-colors hover:bg-surface-active hover:text-text-primary active:scale-[0.985] active:bg-surface-active">
+                Publish
+              </button> */}
             </div>
           </div>
 

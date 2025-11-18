@@ -23,7 +23,6 @@ const createAssistant = async (req, res) => {
 
     const {
       tools = [],
-      mcp_prompts = [],
       endpoint,
       conversation_starters,
       append_current_datetime,

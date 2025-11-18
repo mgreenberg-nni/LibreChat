@@ -84,6 +84,7 @@ const Part = memo(
       return <Reasoning reasoning={reasoning} isLast={isLast ?? false} />;
     } else if (part.type === ContentTypes.TOOL_CALL) {
       const toolCall = part[ContentTypes.TOOL_CALL];
+      // console.log("part.tsx", toolCall);
 
       if (!toolCall) {
         return null;
@@ -91,6 +92,7 @@ const Part = memo(
 
       const isToolCall =
         'args' in toolCall && (!toolCall.type || toolCall.type === ToolCallTypes.TOOL_CALL);
+      console.log('part.tsx isToolCall', isToolCall);
       if (isToolCall && toolCall.name === Tools.execute_code) {
         return (
           <ExecuteCode
@@ -134,6 +136,7 @@ const Part = memo(
           />
         );
       } else if (isToolCall) {
+        console.log('part.tsx isToolCall 2', toolCall.args);
         return (
           <ToolCall
             args={toolCall.args ?? ''}

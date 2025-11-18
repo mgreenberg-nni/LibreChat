@@ -54,6 +54,11 @@ const useNewConvo = (index = 0) => {
   const saveDrafts = useRecoilValue<boolean>(store.saveDrafts);
   const resetBadges = useResetChatBadges();
 
+  // const hasDefaultLastModel = useHasAccess({
+  //   permissionType: PermissionTypes.DEFAULT_LAST_MODEL,
+  //   permission: Permissions.USE,
+  // });
+
   const { mutateAsync } = useDeleteFilesMutation({
     onSuccess: () => {
       console.log('Files deleted');
@@ -78,6 +83,15 @@ const useNewConvo = (index = 0) => {
         const modelsConfig = modelsData ?? modelsQuery.data;
         const { endpoint = null } = conversation;
         const buildDefaultConversation = (endpoint === null || buildDefault) ?? false;
+        const useDefaultLastModel = startupConfig?.interface?.defaultLastModel ?? false;
+        
+        console.log('🔍 useDefaultLastModel setting:', useDefaultLastModel);
+        console.log('🔍 Current conversation:', {
+          endpoint: conversation.endpoint,
+          model: conversation.model,
+          conversationId: conversation.conversationId,
+        });
+        
         const activePreset =
           // use default preset only when it's defined,
           // preset is not provided,
@@ -89,18 +103,19 @@ const useNewConvo = (index = 0) => {
           buildDefaultConversation
             ? defaultPreset
             : preset;
-
+        console.log('Active Preset', activePreset, defaultPreset);
         const disableParams =
           _disableParams ??
           (activePreset?.presetId != null &&
             activePreset.presetId &&
             activePreset.presetId === defaultPreset?.presetId);
-
         if (buildDefaultConversation) {
           let defaultEndpoint = getDefaultEndpoint({
-            convoSetup: activePreset ?? conversation,
+            convoSetup: useDefaultLastModel ? conversation : (activePreset ?? conversation),
             endpointsConfig,
           });
+
+          console.log('Default Endpoint - useDefaultLastModel:', useDefaultLastModel, defaultEndpoint );
 
           if (!defaultEndpoint) {
             defaultEndpoint = Object.keys(endpointsConfig ?? {})[0] as EModelEndpoint;
@@ -136,6 +151,7 @@ const useNewConvo = (index = 0) => {
             isAssistantEndpoint &&
             conversation.conversationId === Constants.NEW_CONVO
           ) {
+            console.log("here? assisant")
             const assistant = assistants.find((asst) => asst.id === currentAssistantId);
             conversation.model = assistant?.model;
             updateLastSelectedModel({
@@ -143,18 +159,49 @@ const useNewConvo = (index = 0) => {
               model: conversation.model,
             });
           }
-
           if (currentAssistantId && !isAssistantEndpoint) {
             conversation.assistant_id = undefined;
           }
 
           const models = modelsConfig?.[defaultEndpoint] ?? [];
+          console.log('Models Config', modelsConfig, defaultEndpoint, models);
+          const defaultModelSpec = getDefaultModelSpec(startupConfig);
+
+          // CRITICAL: When useDefaultLastModel is true, use the default model spec
+          // When false, use the active preset (which could be null, allowing fallback to localStorage)
+          let lastConversationSetup: TConversation | null = null;
+
+          if (useDefaultLastModel && defaultModelSpec) {
+            // Use default model spec's preset when useDefaultLastModel is true
+            lastConversationSetup = defaultModelSpec.preset as TConversation;
+            // Overwrite conversation fields with lastConversationSetup
+            if (lastConversationSetup) {
+              conversation = { ...conversation, ...lastConversationSetup };
+            }
+            console.log('Using default model spec preset:', lastConversationSetup);
+          } else if (!useDefaultLastModel && activePreset) {
+            // Use active preset when useDefaultLastModel is false
+            lastConversationSetup = activePreset as TConversation;
+            console.log('Using active preset:', activePreset);
+          } else {
+            // Pass null to allow fallback to localStorage's lastSelectedModel
+            lastConversationSetup = null;
+            console.log('No preset/spec, will fall back to localStorage lastSelectedModel');
+          }
+          
+          console.log('Default Model Spec', defaultModelSpec);
+          console.log('Active Preset', activePreset);
+          console.log('Last Conversation Setup:', lastConversationSetup);
+          console.log('Will use default model spec:', useDefaultLastModel);
+          console.log("conversation sent", conversation, defaultEndpoint)
           conversation = buildDefaultConvo({
             conversation,
-            lastConversationSetup: activePreset as TConversation,
+            lastConversationSetup,
             endpoint: defaultEndpoint,
             models,
+            useDefaultLastModel,
           });
+          console.log('Built conversation:', conversation);
         }
 
         if (disableParams === true) {

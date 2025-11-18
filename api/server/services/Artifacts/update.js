@@ -57,7 +57,7 @@ const findAllArtifacts = (message) => {
 
 const replaceArtifactContent = (originalText, artifact, original, updated) => {
   const artifactContent = artifact.text.substring(artifact.start, artifact.end);
-
+  console.log('artifactContent', artifactContent);
   // Find boundaries between ARTIFACT_START and ARTIFACT_END
   const contentStart = artifactContent.indexOf('\n', artifactContent.indexOf(ARTIFACT_START)) + 1;
   let contentEnd = artifactContent.lastIndexOf(ARTIFACT_END);
@@ -112,7 +112,7 @@ const replaceArtifactContent = (originalText, artifact, original, updated) => {
 
   const updatedText =
     originalText.substring(0, absoluteIndex) + updated + (hasTrailingNewline ? '' : '\n') + endText;
-
+  console.log('updatedText', updatedText);
   return updatedText.replace(/\n+(?=```\n:::)/g, '\n');
 };
 

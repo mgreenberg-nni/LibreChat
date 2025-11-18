@@ -232,7 +232,7 @@ export default function AgentPanel() {
   });
 
   const agentQuery = canEdit && expandedAgentQuery.data ? expandedAgentQuery : basicAgentQuery;
-  console.log("agentQuery", agentQuery.data)
+  console.log("agentQuery", agentQuery.data, canEdit)
 
   const models = useMemo(() => modelsQuery.data ?? {}, [modelsQuery.data]);
   const methods = useForm<AgentForm>({

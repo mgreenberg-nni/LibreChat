@@ -28,18 +28,8 @@ const buildFunction = {
   [EModelEndpoint.azureAssistants]: azureAssistants.buildOptions,
 };
 
-const thinkingModels = [
-  'claude-3.7-sonnet',
-  'claude-3-7-sonnet-latest',
-  'claude-4-sonnet',
-  'claude-4-opus',
-  'anthropic-claude-3-7-sonnet',
-  'anthropic-claude-4-sonnet',
-  'anthropic-claude-4-opus',
-  'groq-deepseek-r1-distill-llama-70b',
-];
 const thinkingModelsRegex =
-  /^(anthropic-)?claude-([34]([.-]7)?-(sonnet|opus)(-latest)?|sonnet-4-\d{8})$|^groq-deepseek-r1-distill-llama-70b$/;
+  /^(anthropic-)?claude-(3\.7|4([.-]\d+)?-(sonnet|opus)(-latest)?|sonnet-4(-\d{8})?)$|^groq-deepseek-r1-distill-llama-70b$/;
 
 async function buildEndpointOption(req, res, next) {
   const { endpoint, endpointType } = req.body;

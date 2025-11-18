@@ -19,17 +19,35 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
   const [visibleArtifacts, setVisibleArtifacts] = useRecoilState(store.visibleArtifacts);
 
   const debouncedSetVisibleRef = useRef(
-    debounce((artifactToSet: Artifact) => {
-      logger.log(
-        'artifacts_visibility',
-        'Setting artifact to visible state from Artifact button',
-        artifactToSet,
-      );
-      setVisibleArtifacts((prev) => ({
-        ...prev,
-        [artifactToSet.id]: artifactToSet,
-      }));
-    }, 750),
+    debounce(
+      (artifactToSet: Artifact, currentVisible: Record<string, Artifact | undefined> | null) => {
+        // Guard: Only update if the artifact is not already visible or has changed
+        console.log("existingArtifact:", currentVisible, artifactToSet);
+        if (currentVisible) {
+          const existingArtifact = currentVisible[artifactToSet.id];
+          console.log("existingArtifact content:", existingArtifact?.content, artifactToSet.content);
+          // if (existingArtifact && existingArtifact.content === artifactToSet.content) {
+          //   console.log(
+          //     'artifacts_visibility',
+          //     'Skipping update - artifact already visible with same content',
+          //     artifactToSet.id,
+          //   );
+          //   return;
+          // }
+        }
+
+        console.log(
+          'artifacts_visibility',
+          'Setting artifact to visible state from Artifact button',
+          artifactToSet,
+        );
+        setVisibleArtifacts((prev) => ({
+          ...prev,
+          [artifactToSet.id]: artifactToSet,
+        }));
+      },
+      750,
+    ),
   );
 
   useEffect(() => {
@@ -42,11 +60,12 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
     }
 
     const debouncedSetVisible = debouncedSetVisibleRef.current;
-    debouncedSetVisible(artifact);
+    debouncedSetVisible(artifact, visibleArtifacts);
     return () => {
       debouncedSetVisible.cancel();
     };
-  }, [artifact, location.pathname]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [artifact?.id, artifact?.content, location.pathname]);
 
   if (artifact === null || artifact === undefined) {
     return null;
@@ -62,10 +81,9 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
             setVisible(false);
             return;
           }
-
-          resetCurrentArtifactId();
+          console.log('[ArtifactButton] Clicked:', { id: artifact.id, title: artifact.title });
+          setCurrentArtifactId(artifact.id);
           setVisible(true);
-          console.log("artifact", artifact.id, "artifacts", artifacts);
           if (artifacts?.[artifact.id] == null) {
             setArtifacts(visibleArtifacts);
           }

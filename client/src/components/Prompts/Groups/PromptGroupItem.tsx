@@ -17,7 +17,6 @@ import { detectVariables } from '~/utils';
 function PromptGroupItem({
   mcpPrompt,
   instanceProjectId,
-  group,
   agentAddPrompts,
 }: {
   mcpPrompt: MCPPromptResponse;
@@ -30,16 +29,16 @@ function PromptGroupItem({
   const [isPreviewDialogOpen, setPreviewDialogOpen] = useState(false);
   const [isVariableDialogOpen, setVariableDialogOpen] = useState(false);
   const onEditClick = useCustomLink<HTMLDivElement>(`/d/prompts/${instanceProjectId}`);
- console.log("mcp prompt promptGroupItem", mcpPrompt, instanceProjectId)
+  console.log('mcp prompt promptGroupItem', mcpPrompt, instanceProjectId);
 
   const onCardClick: React.MouseEventHandler<HTMLButtonElement> = () => {
     const text = mcpPrompt?.description;
     const instanceSplit = instanceProjectId?.split('_mcp_');
-    console.log("instanceSplit", instanceSplit);
+    console.log('instanceSplit', instanceSplit);
     mcpPrompt.mcpServerName = mcpPrompt?.mcpServerName ?? mcpPrompt.promptKey.split('_mcp_')[1];
-    console.log("mcpPrompt.mcpServerName", mcpPrompt.mcpServerName, mcpPrompt.promptKey);
+    console.log('mcpPrompt.mcpServerName', mcpPrompt.mcpServerName, mcpPrompt.promptKey);
     // mcpPrompt.mcpServerName = instanceSplit[1];
-    console.log("text onclick", text);
+    console.log('text onclick', text);
     if (!text?.trim()) {
       return;
     }

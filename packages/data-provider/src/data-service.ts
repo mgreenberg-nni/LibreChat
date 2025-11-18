@@ -107,6 +107,7 @@ export const logout = (): Promise<m.TLogoutResponse> => {
 };
 
 export const register = (payload: t.TRegisterUser) => {
+  console.log("register payload",payload);
   return request.post(endpoints.register(), payload);
 };
 
@@ -156,7 +157,6 @@ export const getMCPConnectionStatus = (): Promise<q.MCPConnectionStatusResponse>
 export const getMCPServerConnectionStatus = (
   serverName: string,
 ): Promise<q.MCPServerConnectionStatusResponse> => {
-    console.log("connection statust")
   return request.get(endpoints.mcpServerConnectionStatus(serverName));
 };
 
@@ -164,18 +164,15 @@ export const getMCPAuthValues = (serverName: string): Promise<q.MCPAuthValuesRes
   return request.get(endpoints.mcpAuthValues(serverName));
 };
 
-export function getMCPPromptGroup(serverName: string): Promise<q.TMCPPromptArgument> {
-  console.log("get mcp prompt vales")
+export function getMCPPromptGroup(serverName: string): Promise<t.TMCPPromptArgument> {
   return request.get(endpoints.mcpPromptGroup(serverName));
 }
 
-export function getMCPPrompt(serverName: string): Promise<q.MCPPromptResponse> {
-  console.log("get mcp prompt")
+export function getMCPPrompt(serverName: string): Promise<t.MCPPromptResponse> {
   return request.get(endpoints.mcpPrompt(serverName));
 }
 
-export function allMCPPrompts(): Promise<q.MCPPromptResponseArray> {
-  console.log("get all mcp prompt")
+export function allMCPPrompts(): Promise<t.MCPPromptResponseArray> {
   return request.get(endpoints.getAllMCPPrompts());
 }
 
@@ -477,6 +474,7 @@ export const deleteAgent = ({ agent_id }: m.DeleteAgentBody): Promise<void> => {
 };
 
 export const listAgents = (params: a.AgentListParams): Promise<a.AgentListResponse> => {
+  console.log("params list agent", params)
   return request.get(
     endpoints.agents({
       options: params,

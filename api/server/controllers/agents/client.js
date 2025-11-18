@@ -69,8 +69,9 @@ const omitTitleOptions = new Set([
  * @param {string} endpoint
  */
 const payloadParser = ({ req, agent, endpoint }) => {
-      console.log("payloadParser", req.body.endpointOption.model_parameters);
+  console.log('payloadParser', req.body.endpointOption.model_parameters);
   if (isAgentsEndpoint(endpoint)) {
+    console.log('is agent?', agent.model_parameters);
     return { model: undefined };
   } else if (endpoint === EModelEndpoint.bedrock) {
     const parsedValues = bedrockInputSchema.parse(agent.model_parameters);
@@ -116,6 +117,57 @@ function applyAgentLabelsToHistory(orderedMessages, primaryAgent, agentConfigs) 
     return orderedMessages;
   }
 
+  // Also handle the case where additional_kwargs is in lc_kwargs
+  function extractAdditionalKwargs(data) {
+    // Create a copy of the original data
+    const result = { ...data.chunk };
+
+    // Check if additional_kwargs exists in the data
+    if (result.additional_kwargs) {
+      // Extract reasoning_content from the nested structure
+      let reasoningContent = null;
+      if (
+        result.additional_kwargs.__raw_response &&
+        result.additional_kwargs.__raw_response.choices &&
+        result.additional_kwargs.__raw_response.choices[0] &&
+        result.additional_kwargs.__raw_response.choices[0].delta
+      ) {
+        reasoningContent = result.additional_kwargs.__raw_response.choices[0].delta.reasoning_content;
+        console.log('extractAdditionalKwargs', reasoningContent);
+      }
+
+      // Replace the entire additional_kwargs with an object containing only reasoning_content
+      result.additional_kwargs = {
+        reasoning_content: reasoningContent,
+      };
+    }
+
+    // Also handle the case where additional_kwargs is in lc_kwargs
+    if (result.lc_kwargs && result.lc_kwargs.additional_kwargs) {
+      // Extract additional_kwargs from kwargs and place at top level
+      const { additional_kwargs, ...restKwargs } = result.lc_kwargs;
+      result.lc_kwargs = restKwargs;
+
+      // Extract reasoning_content from the nested structure
+      let reasoningContent = null;
+      if (
+        additional_kwargs.__raw_response &&
+        additional_kwargs.__raw_response.choices &&
+        additional_kwargs.__raw_response.choices[0] &&
+        additional_kwargs.__raw_response.choices[0].delta
+      ) {
+        reasoningContent = additional_kwargs.__raw_response.choices[0].delta.reasoning_content;
+      }
+
+      // Set additional_kwargs to only contain reasoning_content
+      result.additional_kwargs = {
+        reasoning_content: reasoningContent,
+      };
+    }
+
+    return result;
+  }
+
   const processedMessages = [];
 
   for (let i = 0; i < orderedMessages.length; i++) {
@@ -154,7 +206,15 @@ function applyAgentLabelsToHistory(orderedMessages, primaryAgent, agentConfigs) 
 
   return processedMessages;
 }
-
+// class SplitStreamHandler extends _Handler {
+//   getDeltaContent(chunk) {
+//     return (chunk?.delta?.text ?? chunk?.completion) || '';
+//   }
+//   getReasoningDelta(chunk) {
+//     console.log("chunk reasoning", chunk);
+//     return chunk?.delta?.thinking || '';
+//   }
+// }
 class AgentClient extends BaseClient {
   constructor(options = {}) {
     super(null, options);
@@ -179,7 +239,6 @@ class AgentClient extends BaseClient {
       maxContextTokens,
       ...clientOptions
     } = options;
-
     this.agentConfigs = agentConfigs;
     this.maxContextTokens = maxContextTokens;
     /** @type {MessageContentComplex[]} */
@@ -212,7 +271,7 @@ class AgentClient extends BaseClient {
    * Returns the aggregated content parts for the current run.
    * @returns {MessageContentComplex[]} */
   getContentParts() {
-    console.log("this.contentParts", this.contentParts)
+    console.log('this.contentParts', this.contentParts);
     return this.contentParts;
   }
 
@@ -873,6 +932,7 @@ class AgentClient extends BaseClient {
       };
 
       const toolSet = new Set((this.options.agent.tools ?? []).map((tool) => tool && tool.name));
+      console.log('toolSEt', this.options.agent.tools);
       let { messages: initialMessages, indexTokenCountMap } = formatAgentMessages(
         payload,
         this.indexTokenCountMap,
@@ -888,11 +948,11 @@ class AgentClient extends BaseClient {
         let mcpPromptData = '';
         if (mcpPrompts.length > 0) {
           const cachedPrompts = await getCachedPrompts();
-          console.log("mcpPrompts", mcpPrompts);
+          console.log('mcpPrompts', mcpPrompts);
           for (const prompt of mcpPrompts) {
-            console.log("prompt run agent", prompt);
+            console.log('prompt run agent', prompt);
             let cachedPrompt = cachedPrompts[prompt];
-            console.log("mcpPRomptData", cachedPrompt);
+            console.log('mcpPRomptData', cachedPrompt);
             mcpPromptData += cachedPrompt ? `\n${cachedPrompt.description}` : '';
           }
         }
@@ -915,33 +975,61 @@ class AgentClient extends BaseClient {
         ) {
           config.recursionLimit = agentsEConfig?.maxRecursionLimit;
         }
+        config.configurable.agent_id = agent.id;
+        config.configurable.name = agent.name;
+        config.configurable.agent_index = i;
+        const noSystemMessages = noSystemModelRegex.some((regex) =>
+          agent.model_parameters.model.match(regex),
+        );
 
-        // TODO: needs to be added as part of AgentContext initialization
-        // const noSystemModelRegex = [/\b(o1-preview|o1-mini|amazon\.titan-text)\b/gi];
-        // const noSystemMessages = noSystemModelRegex.some((regex) =>
-        //   agent.model_parameters.model.match(regex),
-        // );
-        // if (noSystemMessages === true && systemContent?.length) {
-        //   const latestMessageContent = _messages.pop().content;
-        //   if (typeof latestMessageContent !== 'string') {
-        //     latestMessageContent[0].text = [systemContent, latestMessageContent[0].text].join('\n');
-        //     _messages.push(new HumanMessage({ content: latestMessageContent }));
-        //   } else {
-        //     const text = [systemContent, latestMessageContent].join('\n');
-        //     _messages.push(new HumanMessage(text));
-        //   }
-        // }
-        // let messages = _messages;
-        // if (agent.useLegacyContent === true) {
-        //   messages = formatContentStrings(messages);
-        // }
-        // if (
-        //   agent.model_parameters?.clientOptions?.defaultHeaders?.['anthropic-beta']?.includes(
-        //     'prompt-caching',
-        //   )
-        // ) {
-        //   messages = addCacheControl(messages);
-        // }
+        const systemMessage = Object.values(agent.toolContextMap ?? {})
+          .join('\n')
+          .trim();
+
+        const extraSystemInstructions = this.options.req.body.extraSystemInstructions;
+
+        console.log('during run agent', this.options.req.body.extraSystemInstructions);
+
+        let systemContent = [
+          systemMessage,
+          agent.instructions ?? '',
+          i !== 0 ? (agent.additional_instructions ?? '') : '',
+          mcpPromptData ?? '',
+          extraSystemInstructions ?? '',
+        ]
+          .join('\n')
+          .trim();
+        // const promotSet = new Set((this.options.agent.prompt ?? []).map((tool) => tool && tool.name));
+        console.log('systemContent client.js', systemMessage, systemContent, mcpPromptData);
+
+        if (noSystemMessages === true) {
+          agent.instructions = undefined;
+          agent.additional_instructions = undefined;
+        } else {
+          agent.instructions = systemContent;
+          agent.additional_instructions = undefined;
+        }
+
+        if (noSystemMessages === true && systemContent?.length) {
+          const latestMessageContent = _messages.pop().content;
+          if (typeof latestMessageContent !== 'string') {
+            latestMessageContent[0].text = [systemContent, latestMessageContent[0].text].join('\n');
+            _messages.push(new HumanMessage({ content: latestMessageContent }));
+          } else {
+            const text = [systemContent, latestMessageContent].join('\n');
+            _messages.push(new HumanMessage(text));
+          }
+        }
+        let messages = _messages;
+        if (agent.useLegacyContent === true) {
+          messages = formatContentStrings(messages);
+        }
+        const defaultHeaders =
+          agent.model_parameters?.clientOptions?.defaultHeaders ??
+          agent.model_parameters?.configuration?.defaultHeaders;
+        if (defaultHeaders?.['anthropic-beta']?.includes('prompt-caching')) {
+          messages = addCacheControl(messages);
+        }
 
           memoryPromise = this.runMemory(messages);
 
@@ -985,29 +1073,29 @@ class AgentClient extends BaseClient {
         //  console.log("config 2", config, messages);
         // console.log("run 2", run.Graph.clientOptions, run.Graph.boundModel, run.Graph.boundModel.lc_kwargs.configuration.baseURL);
         if (run.Graph.boundModel?.thinking || run.Graph.clientOptions?.thinking) {
-           console.log("thinking");
+          console.log('thinking');
           if (!run.Graph.boundModel?.modelKwargs) {
             run.Graph.boundModel.modelKwargs = {};
-           }
+          }
           run.Graph.boundModel.modelKwargs.thinking = {
             type: 'enabled',
             budget_tokens: run.Graph.boundModels?.thinkingBudget
               ? run.Graph.clientOptions.thinkingBudget
               : 2000,
-          }
+          };
           delete run.Graph.boundModel.temperature;
         } else if (
           run.Graph.boundModel?.reasoning_effort ||
           run.Graph.boundModel?.reasoning ||
           run.Graph.clientOptions?.reasoning_effort
         ) {
-          console.log("run reasoning");
+          console.log('run reasoning');
           run.Graph.boundModel.modelKwargs.thinking = {
             type: 'enabled',
             budget_tokens: run.Graph.boundModels?.thinkingBudget
               ? run.Graph.clientOptions.thinkingBudget
               : 2000,
-          }
+          };
           delete run.Graph.boundModel.temperature;
         }
 
@@ -1106,7 +1194,7 @@ class AgentClient extends BaseClient {
     const { req, res, agent } = this.options;
     const appConfig = req.config;
     let endpoint = agent.endpoint;
-    console.log("agent", agent, endpoint)
+    console.log('agent', agent, endpoint);
     /** @type {import('@librechat/agents').ClientOptions} */
     let clientOptions = {
       model: agent.model || agent.model_parameters.model,
@@ -1286,6 +1374,8 @@ class AgentClient extends BaseClient {
       return sanitizeTitle(titleResult.title);
     } catch (err) {
       logger.error('[api/server/controllers/agents/client.js #titleConvo] Error', err);
+      console.log('error', err, clientOptions);
+      console.log('agent', endpointConfig);
       return;
     }
   }

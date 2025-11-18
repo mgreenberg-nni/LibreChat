@@ -533,7 +533,6 @@ export const useUserTermsQuery = (
 export const useGetAllMCPPrompts = (
   config?: UseQueryOptions<t.MCPPromptResponseArray>,
 ): QueryObserverResult<t.MCPPromptResponseArray> => {
-  console.log('useGetAllMCPPrompts called', config);
   return useQuery<t.MCPPromptResponseArray>(
     [QueryKeys.prompts, 'mcp', 'all'], // More specific key
     async () => {

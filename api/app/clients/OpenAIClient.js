@@ -39,27 +39,12 @@ const { formatMessage, createContextHandlers } = require('./prompts');
 const { spendTokens } = require('~/models/spendTokens');
 const { addSpaceIfNeeded } = require('~/server/utils');
 const { handleOpenAIErrors } = require('./tools/util');
-const { createLLM, RunManager } = require('./llm');
 const { summaryBuffer } = require('./memory');
 const { runTitleChain } = require('./chains');
 const { tokenSplit } = require('./document');
 const BaseClient = require('./BaseClient');
+const { createLLM } = require('./llm');
 const { logger } = require('~/config');
-
-//use to list all the models, easy to update with new models
-const thinkingModels = [
-  'claude-3.7-sonnet',
-  'claude-3-7-sonnet-latest',
-  'claude-4-sonnet',
-  'claude-4-opus',
-  'anthropic-claude-3-7-sonnet',
-  'anthropic-claude-4-sonnet',
-  'anthropic-claude-4-opus',
-  'groq-deepseek-r1-distill-llama-70b',
-];
-const thinkingModelsRegex = 
-  /^(anthropic-)?claude-([34]([.-]7)?-(sonnet|opus)(-latest)?|sonnet-4-\d{8})$|^groq-deepseek-r1-distill-llama-70b$/;
-const openAIThinkingModels = ['o1', 'o3', 'o3-mini'];
 
 class OpenAIClient extends BaseClient {
   constructor(apiKey, options = {}) {
@@ -87,7 +72,6 @@ class OpenAIClient extends BaseClient {
   // TODO: PluginsClient calls this 3x, unneeded
   setOptions(options) {
     if (this.options && !this.options.replaceOptions) {
-      logger.debug('version', this.options.modelOptions.model);
       this.options.modelOptions = {
         ...this.options.modelOptions,
         ...options.modelOptions,
@@ -112,7 +96,6 @@ class OpenAIClient extends BaseClient {
       this.modelOptions,
       this.options.modelOptions,
     );
-    console.log("model options?", this.options);
 
     this.defaultVisionModel = this.options.visionModel ?? 'gpt-4-vision-preview';
     if (typeof this.options.attachments?.then === 'function') {
@@ -120,8 +103,6 @@ class OpenAIClient extends BaseClient {
     } else {
       this.checkVisionRequest(this.options.attachments);
     }
-
-    logger.debug('model Options', this.options.modelOptions);
 
     const omniPattern = /\b(o\d)\b/i;
     this.isOmni = omniPattern.test(this.modelOptions.model);
@@ -505,7 +486,6 @@ class OpenAIClient extends BaseClient {
       promptTokens,
       messages,
     };
-    console.log("resuult", result);
 
     /** EXPERIMENTAL */
     if (promptPrefix && noSystemModelRegex) {
@@ -546,7 +526,6 @@ class OpenAIClient extends BaseClient {
 
   /** @type {sendCompletion} */
   async sendCompletion(payload, opts = {}) {
-    //console.log("sendCompletion", opts);
     let reply = '';
     let result = null;
     let streamResult = null;
@@ -638,29 +617,14 @@ class OpenAIClient extends BaseClient {
     model = openAISettings.model.default,
     modelName,
     temperature = 0.2,
-    reasoning_effort,
     max_tokens,
-    thinking,
     streaming,
-    context,
-    tokenBuffer,
-    initialMessageCount,
-    conversationId,
   }) {
-    console.log("init llm?")
     const modelOptions = {
       modelName: modelName ?? model,
       temperature,
       user: this.user,
     };
-
-    if (reasoning_effort) {
-      modelOptions.reasoning_effort = reasoning_effort;
-    }
-
-    if (thinking) {
-      modelOptions.thinking = thinking;
-    }
 
     if (max_tokens) {
       modelOptions.max_tokens = max_tokens;
@@ -699,22 +663,12 @@ class OpenAIClient extends BaseClient {
       configOptions.httpsAgent = new HttpsProxyAgent(this.options.proxy);
     }
 
-    const { req, res, debug } = this.options;
-    const runManager = new RunManager({ req, res, debug, abortController: this.abortController });
-    this.runManager = runManager;
-
     const llm = createLLM({
       modelOptions,
       configOptions,
       openAIApiKey: this.apiKey,
       azure: this.azure,
       streaming,
-      callbacks: runManager.createCallbacks({
-        context,
-        tokenBuffer,
-        conversationId: this.conversationId ?? conversationId,
-        initialMessageCount,
-      }),
     });
 
     return llm;
@@ -735,6 +689,7 @@ class OpenAIClient extends BaseClient {
    *                            In case of failure, it will return the default title, "New Chat".
    */
   async titleConvo({ text, conversationId, responseText = '' }) {
+    const appConfig = this.options.req?.config;
     this.conversationId = conversationId;
 
     if (this.options.attachments) {
@@ -763,8 +718,7 @@ class OpenAIClient extends BaseClient {
       max_tokens: 16,
     };
 
-    /** @type {TAzureConfig | undefined} */
-    const azureConfig = this.options?.req?.app?.locals?.[EModelEndpoint.azureOpenAI];
+    const azureConfig = appConfig?.endpoints?.[EModelEndpoint.azureOpenAI];
 
     const resetTitleOptions = !!(
       (this.azure && azureConfig) ||
@@ -989,7 +943,6 @@ ${convo}
    * @returns {string}
    */
   getStreamText(intermediateReply) {
-    logger.debug('get stream', this.streamHandler);
     if (!this.streamHandler) {
       return intermediateReply?.join('') ?? '';
     }
@@ -1000,7 +953,6 @@ ${convo}
 
     if (this.streamHandler.reasoningTokens.length > 0) {
       reasoningText = this.streamHandler.reasoningTokens.join('');
-      logger.debug('reasoningText', reasoningText);
       thinkMatch = reasoningText.match(/<think>([\s\S]*?)<\/think>/)?.[1]?.trim();
       if (thinkMatch != null && thinkMatch) {
         const reasoningTokens = `:::thinking\n${thinkMatch}\n:::\n`;
@@ -1037,6 +989,7 @@ ${convo}
   }
 
   async chatCompletion({ payload, onProgress, abortController = null }) {
+    const appConfig = this.options.req?.config;
     let error = null;
     let intermediateReply = [];
     const errorCallback = (err) => (error = err);
@@ -1046,24 +999,6 @@ ${convo}
       }
 
       let modelOptions = { ...this.modelOptions };
-
-      logger.debug('model Options here', this.modelOptions);
-      // used for LiteLLm to add reasoning, does not display otherwise, have to add the values to allow thinking to show and be enabled
-      // Different values for OpenAI and other models, thinking budget set to max unless max_tokens is lower
-      if (thinkingModelsRegex.test(modelOptions.model) && modelOptions.thinking) {
-        logger.debug('thinking models');
-        let thinkingBudget = modelOptions.thinkingBudget ?? 2000;
-        modelOptions.max_tokens = modelOptions.max_tokens ?? 8192;
-
-        modelOptions = configureReasoning(modelOptions, {
-          thinking: true,
-          thinkingBudget: thinkingBudget,
-        });
-        console.log('model Options thinking', modelOptions);
-      } else if (openAIThinkingModels.includes(modelOptions.model)) {
-        modelOptions.reasoning_effort = 'medium';
-      }
-      logger.debug('model Options 2', modelOptions);
 
       if (typeof onProgress === 'function') {
         modelOptions.stream = true;
@@ -1100,8 +1035,7 @@ ${convo}
         opts.fetchOptions.agent = new HttpsProxyAgent(this.options.proxy);
       }
 
-      /** @type {TAzureConfig | undefined} */
-      const azureConfig = this.options?.req?.app?.locals?.[EModelEndpoint.azureOpenAI];
+      const azureConfig = appConfig?.endpoints?.[EModelEndpoint.azureOpenAI];
 
       if (
         (this.azure && this.isVisionModel && azureConfig) ||
@@ -1174,7 +1108,6 @@ ${convo}
 
       let chatCompletion;
       /** @type {OpenAI} */
-      console.log("open ai client opts", opts)
       const openai = new OpenAI({
         fetch: createFetch({
           directEndpoint: this.options.directEndpoint,
@@ -1183,7 +1116,6 @@ ${convo}
         apiKey: this.apiKey,
         ...opts,
       });
-      console.log("openai", openai);
 
       /* Re-orders system message to the top of the messages payload, as not allowed anywhere else */
       if (modelOptions.messages && (opts.baseURL.includes('api.mistral.ai') || this.isOllama)) {
@@ -1214,7 +1146,6 @@ ${convo}
           this.options.endpoint === EModelEndpoint.azureOpenAI) &&
         modelOptions.stream === true
       ) {
-        console.log("open ai stream");
         modelOptions.stream_options = { include_usage: true };
       }
 
@@ -1264,8 +1195,6 @@ ${convo}
         });
       }
 
-      console.log("mdelOptions", modelOptions);
-
       const streamRate = this.options.streamRate ?? Constants.DEFAULT_STREAM_RATE;
 
       if (this.message_file_map && this.isOllama) {
@@ -1284,18 +1213,12 @@ ${convo}
       let streamResolve;
 
       if (
-        (!this.isOmni ||
-          /^o1-(mini|preview)/i.test(modelOptions.model) ||
-          !thinkingModels(modelOptions.model)) &&
+        (!this.isOmni || /^o1-(mini|preview)/i.test(modelOptions.model)) &&
         modelOptions.reasoning_effort != null
       ) {
         delete modelOptions.reasoning_effort;
         delete modelOptions.temperature;
       }
-
-      // if (openAIThinkingModels.includes(modelOptions.model)) {
-      //   modelOptions.reasoning_effort = 'medium';
-      // }
 
       let reasoningKey = 'reasoning_content';
       if (this.useOpenRouter) {
@@ -1323,7 +1246,6 @@ ${convo}
         streamPromise = new Promise((resolve) => {
           streamResolve = resolve;
         });
-        console.log("stream model oac", modelOptions);
         /** @type {OpenAI.OpenAI.CompletionCreateParamsStreaming} */
         const params = {
           ...modelOptions,

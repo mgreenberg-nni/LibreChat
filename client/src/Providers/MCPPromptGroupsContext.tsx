@@ -1,9 +1,5 @@
 import React, { createContext, useContext, ReactNode, useMemo } from 'react';
-import type {
-  TMCPPromptArgument,
-  MCPPromptResponseArray,
-  MCPPromptResponse,
-} from 'librechat-data-provider';
+import type { TMCPPromptArgument, MCPPromptResponse } from 'librechat-data-provider';
 import { dataService } from 'librechat-data-provider';
 import type { PromptOption } from '~/common';
 import { usePromptGroupsNav } from '~/hooks';
@@ -13,7 +9,7 @@ const fetchMCPPrompts = async (): Promise<MCPPromptResponse[]> => {
   try {
     // Use LibreChat's existing dataService pattern
     const response = await dataService.allMCPPrompts();
-    console.log("responst ftech 2", response)
+    console.log('responst ftech 2', response);
     const mappedArray: PromptOption[] = response.map((prompt) => ({
       id: prompt.name ?? '',
       name: prompt.name ?? '',
@@ -23,7 +19,7 @@ const fetchMCPPrompts = async (): Promise<MCPPromptResponse[]> => {
       icon: <CategoryIcon category={'mcpServer'} className="h-5 w-5" />,
     }));
 
-    console.log("mappedArray", mappedArray)
+    console.log('mappedArray', mappedArray);
     return mappedArray || [];
   } catch (error) {
     console.warn('MCP prompts not available:', error);
@@ -53,8 +49,8 @@ export const MCPPromptGroupsProvider = ({ children }: { children: ReactNode }) =
   const mcpPromptGroupsNav = usePromptGroupsNav();
   const mcpMappedArray = fetchMCPPrompts();
   // });
-  console.log("mcpPromptsData context", mcpMappedArray)
-  console.log("mcpPromptGroupsNav", mcpPromptGroupsNav)
+  console.log('mcpPromptsData context', mcpMappedArray);
+  console.log('mcpPromptGroupsNav', mcpPromptGroupsNav);
 
   const contextValue = useMemo(
     () => ({

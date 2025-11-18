@@ -35,9 +35,9 @@ export default function GroupSidePanel({
 
   const [categoryFilter] = useRecoilState(store.promptsCategory);
 
-  console.log("promptsgroupsContext", groupsQuery, promptGroups, categoryFilter);
+  console.log('promptsgroupsContext', groupsQuery, promptGroups, categoryFilter);
 
-  let mcpPrompts = mcpPromptsResponse;
+  const mcpPrompts = mcpPromptsResponse;
   if (categoryFilter && categoryFilter != 'sys__mcp__prompts__sys') {
     mcpPrompts.mcpData = [];
   }

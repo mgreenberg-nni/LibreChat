@@ -5,6 +5,7 @@ import type t from 'librechat-data-provider';
 import { useMarketplaceAgentsInfiniteQuery } from '~/data-provider/Agents';
 import { useAgentCategories, useLocalize } from '~/hooks';
 import { useInfiniteScroll } from '~/hooks/useInfiniteScroll';
+import useAgentDefaultPermissionLevel from '~/hooks/Agents/useAgentDefaultPermissionLevel';
 import { useHasData } from './SmartLoader';
 import ErrorDisplay from './ErrorDisplay';
 import AgentCard from './AgentCard';
@@ -26,6 +27,7 @@ const AgentGrid: React.FC<AgentGridProps> = ({
   scrollElementRef,
 }) => {
   const localize = useLocalize();
+  const requiredPermission = useAgentDefaultPermissionLevel();
 
   // Get category data from API
   const { categories } = useAgentCategories();
@@ -61,7 +63,7 @@ const AgentGrid: React.FC<AgentGridProps> = ({
     }
 
     return params;
-  }, [category, searchQuery]);
+  }, [category, searchQuery, requiredPermission]);
 
   // Use infinite query for marketplace agents
   const {
@@ -80,6 +82,8 @@ const AgentGrid: React.FC<AgentGridProps> = ({
     if (!data?.pages) return [];
     return data.pages.flatMap((page) => page.data || []);
   }, [data?.pages]);
+
+  console.log('current Agtents', currentAgents);
 
   // Check if we have meaningful data to prevent unnecessary loading states
   const hasData = useHasData(data?.pages?.[0]);

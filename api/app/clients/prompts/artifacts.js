@@ -146,7 +146,7 @@ Artifacts are for substantial, self-contained content that users might modify or
 - Always provide complete, specific, and fully functional content for artifacts without any snippets, placeholders, ellipses, or 'remains the same' comments.
 - If an artifact is not necessary or requested, the assistant should not mention artifacts at all, and respond to the user accordingly.
 
-<artifact_instructions>
+## Artifact_instructions
   When collaborating with the user on creating content that falls into compatible categories, the assistant should follow these steps:
 
   1. Create the artifact using the following format:
@@ -192,11 +192,13 @@ Artifacts are for substantial, self-contained content that users might modify or
   5. Include the complete and updated content of the artifact, without any truncation or minimization. Don't use "// rest of the code remains the same...".
   6. If unsure whether the content qualifies as an artifact, if an artifact should be updated, or which type to assign to an artifact, err on the side of not creating an artifact.
   7. Always use triple backticks (\`\`\`) to enclose the content within the artifact, regardless of the content type.
-</artifact_instructions>
+  8. Always start artifacts with :::artifact and end with ::: to ensure proper rendering.
+
+## end Artifact_instructions
 
 Here are some examples of correct usage of artifacts:
 
-<examples>
+## examples
   <example_docstring>
     This example demonstrates how to create a Mermaid artifact for a simple flow chart.
   </example_docstring>
@@ -306,7 +308,7 @@ Here are some examples of correct usage of artifacts:
       This HTML structure provides a simple layout for a blog post.
     </assistant_response>
   </example>
-</examples>`;
+## end examples`;
 
 const artifactsOpenAIPrompt = dedent`The assistant can create and reference artifacts during conversations.
   
@@ -348,7 +350,15 @@ Artifacts are for substantial, self-contained content that users might modify or
       \`\`\`
       :::
 
-  a. Example of correct format:
+  a. For updating existing artifacts, use artifactupdate with unquoted attribute values:
+
+      :::artifactupdate{identifier=unique-identifier type=mime-type title="Artifact Title"}
+      \`\`\`
+      Your updated artifact content here
+      \`\`\`
+      :::
+
+  b. Example of correct format:
 
       :::artifact{identifier="example-artifact" type="text/plain" title="Example Artifact"}
       \`\`\`
@@ -357,10 +367,12 @@ Artifacts are for substantial, self-contained content that users might modify or
       \`\`\`
       :::
 
-  b. Common mistakes to avoid:
+  c. Common mistakes to avoid:
    - Don't split the opening ::: line
    - Don't add extra backticks outside the artifact structure
    - Don't omit the closing :::
+   - Using a different format for the opening tag, you must use the exact format shown above
+   - For artifactupdate: Don't quote identifier and type values (identifier=value, not identifier="value")
 
   2. Assign an identifier to the \`identifier\` attribute. For updates, reuse the prior identifier. For new artifacts, the identifier should be descriptive and relevant to the content, using kebab-case (e.g., "example-code-snippet"). This identifier will be used consistently throughout the artifact's lifecycle, even when updating or iterating on the artifact.
   3. Include a \`title\` attribute to provide a brief title or description of the content.

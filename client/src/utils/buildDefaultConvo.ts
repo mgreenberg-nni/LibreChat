@@ -5,19 +5,22 @@ import {
   isAgentsEndpoint,
 } from 'librechat-data-provider';
 import type { TConversation, EndpointSchemaKey } from 'librechat-data-provider';
-import { getLocalStorageItems } from './localStorage';
+import { getLocalStorageItems } from './localStorage'
 
 const buildDefaultConvo = ({
   models,
   conversation,
   endpoint = null,
   lastConversationSetup,
+  useDefaultLastModel = null,
 }: {
   models: string[];
   conversation: TConversation;
   endpoint?: EModelEndpoint | null;
   lastConversationSetup: TConversation | null;
+  useDefaultLastModel: boolean | null;
 }): TConversation => {
+  console.log("build defauly conversation", lastConversationSetup, conversation);
   const { lastSelectedModel, lastSelectedTools } = getLocalStorageItems();
   const endpointType = lastConversationSetup?.endpointType ?? conversation.endpointType;
 

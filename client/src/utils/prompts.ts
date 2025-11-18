@@ -94,18 +94,3 @@ export const mapPromptGroups = (groups: TPromptGroup[]): Record<string, TPromptG
     {} as Record<string, TPromptGroup>,
   );
 };
-
-export const mapMCPPromptGroups = (
-  groups: TMCPPromptArgument[],
-): Record<string, TMCPPromptArgument> => {
-  return groups.reduce(
-    (acc, group) => {
-      if (!group.name) {
-        return acc;
-      }
-      acc[group.name] = group;
-      return acc;
-    },
-    {} as Record<string, TMCPPromptArgument>,
-  );
-};

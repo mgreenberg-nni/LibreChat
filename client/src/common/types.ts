@@ -353,6 +353,20 @@ export type TAskProps = {
   conversationId?: string | null;
   messageId?: string | null;
   clientTimestamp?: string;
+  artifactId?: string | null;
+  artifactType?: string | null;
+  artifactSectionUpdate?: artifactSectionUpdate;
+  systemInstructions?: string | null;
+};
+
+export type artifactSectionUpdate = {
+  startLine?: number;
+  endLine?: number;
+  startColumn?: number;
+  endColumn?: number;
+  fileKey?: string;
+  originalText?: string;
+  updateText?: string;
 };
 
 export type TOptions = {

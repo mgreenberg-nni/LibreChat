@@ -80,6 +80,8 @@ export default function useChatFunctions({
       parentMessageId = null,
       conversationId = null,
       messageId = null,
+      artifactSectionUpdate = null,
+      systemInstructions = null,
     },
     {
       editedContent = null,
@@ -96,8 +98,11 @@ export default function useChatFunctions({
     if (!!isSubmitting || text === '') {
       return;
     }
+    console.log('ask function', artifactSectionUpdate, systemInstructions);
 
     const conversation = cloneDeep(immutableConversation);
+
+    conversation.instructions = systemInstructions ?? undefined;
 
     const endpoint = conversation?.endpoint;
     if (endpoint === null) {
@@ -169,25 +174,25 @@ export default function useChatFunctions({
     const endpointsConfig = queryClient.getQueryData<TEndpointsConfig>([QueryKeys.endpoints]);
     const endpointType = getEndpointField(endpointsConfig, endpoint, 'type');
     const iconURL = conversation?.iconURL;
+    console.log('conversation', conversation, endpoint, endpointType);
 
-    console.log("conversation", conversation, endpoint, endpointType)
-    /** This becomes part of the `endpointOption` */
+  /** This becomes part of the `endpointOption` */
     const convo = parseCompactConvo({
       endpoint: endpoint as EndpointSchemaKey,
       endpointType: endpointType as EndpointSchemaKey,
       conversation: conversation ?? {},
     });
     //needed to explicitly call them, will fix
-    if(conversation?.maxOutputTokens){
+    if (conversation?.maxOutputTokens) {
       convo.maxOutputTokens = conversation?.maxOutputTokens;
     }
-    if(conversation?.thinking || conversation?.thinking == false){
+    if (conversation?.thinking || conversation?.thinking == false) {
       convo.thinking = conversation?.thinking;
     }
-    if(conversation?.thinkingBudget){
+    if (conversation?.thinkingBudget) {
       convo.thinkingBudget = conversation?.thinkingBudget;
     }
-        console.log("convo use chat Functions", convo)
+    console.log('convo use chat Functions', convo);
 
     const { modelDisplayLabel } = endpointsConfig?.[endpoint ?? ''] ?? {};
     const endpointOption = Object.assign(
@@ -219,7 +224,10 @@ export default function useChatFunctions({
       messageId: isContinued && messageId != null && messageId ? messageId : intermediateId,
       thread_id,
       error: false,
+      extraSystemInstructions: systemInstructions ?? undefined,
     };
+
+    console.log('currentMSg', currentMsg);
 
     const submissionFiles = overrideFiles ?? targetParentMessage?.files;
     const reuseFiles =
@@ -264,6 +272,7 @@ export default function useChatFunctions({
       isCreatedByUser: false,
       model: convo?.model,
       error: false,
+      extraSystemInstructions: systemInstructions ?? undefined,
       iconURL,
     };
 

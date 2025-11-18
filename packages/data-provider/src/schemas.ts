@@ -619,6 +619,7 @@ export const tMessageSchema = z.object({
   /* frontend components */
   iconURL: z.string().nullable().optional(),
   feedback: feedbackSchema.optional(),
+  extraSystemInstructions: z.string().optional(),
   /** metadata */
   metadata: z.record(z.unknown()).optional(),
 });
@@ -669,6 +670,7 @@ export type TMessage = z.input<typeof tMessageSchema> & {
   attachments?: TAttachment[];
   clientTimestamp?: string;
   feedback?: TFeedback;
+  extraSystemInstructions?: string;
 };
 
 export const coerceNumber = z.union([z.number(), z.string()]).transform((val) => {

@@ -25,7 +25,7 @@ const PromptCacheKeys = {
  * @throws {Error} If an error occurs while fetching prompts*
  */
 async function getMCPPrompts(mcpManager) {
-  console.log("mcpManager", mcpManager);
+  console.log('mcpManager', mcpManager);
 
   let availablePrompts = {};
   const connectionPromises = Array.from(mcpManager.connection).map(async ([key, connection]) => {
@@ -35,13 +35,13 @@ async function getMCPPrompts(mcpManager) {
       console.log(`Fetching prompts for: ${serverName}`);
 
       let mcpPrompts = await connection.fetchPrompts(serverName);
-      console.log("MCP Get Prompts] ", mcpPrompts);
+      console.log('MCP Get Prompts] ', mcpPrompts);
 
       // Process the prompts for this connection
       for (const prompt of mcpPrompts) {
-        console.log("MCP Get Prompts] prompt", prompt);
+        console.log('MCP Get Prompts] prompt', prompt);
         const name = `${serverName}:${prompt.name}`;
-        console.log("MCP Get Prompts]  name", name);
+        console.log('MCP Get Prompts]  name', name);
         availablePrompts[name] = {
           name: prompt.name,
           mcpServerName: serverName,
@@ -53,15 +53,14 @@ async function getMCPPrompts(mcpManager) {
     } catch (error) {
       console.warn(`[MCP][${serverName}] Error fetching prompts`, error);
     }
-  },
-);
+  });
 
   // Wait for all connection processing to complete
   await Promise.all(connectionPromises);
 
-  console.log("MCP Get Prompts] Final availablePrompts", availablePrompts);
+  console.log('MCP Get Prompts] Final availablePrompts', availablePrompts);
 
-  console.log("Final availablePrompts", availablePrompts);
+  console.log('Final availablePrompts', availablePrompts);
   return availablePrompts;
 }
 
@@ -74,11 +73,11 @@ async function getMCPPrompts(mcpManager) {
  */
 async function getServerMCPPrompt(mcpManager, searchName, promptName) {
   let availablePrompts = {};
-  console.log("mcpManager.connections", mcpManager.connections);
-    console.log("getServerMCPPrompt", searchName, promptName);
+  console.log('mcpManager.connections', mcpManager.connections);
+  console.log('getServerMCPPrompt', searchName, promptName);
   try {
     let cachedPrompts = await getCachedPrompts({ includeGlobal: true });
-    console.log("cachedPrompts server", cachedPrompts);
+    console.log('cachedPrompts server', cachedPrompts);
     if (!cachedPrompts) {
       const searchSplit = searchName.split('_mcp_');
       const serverName = searchSplit[1];
@@ -100,7 +99,7 @@ async function getServerMCPPrompt(mcpManager, searchName, promptName) {
         return null;
       }
 
-      console.log("Found specific prompt:", targetPrompt);
+      console.log('Found specific prompt:', targetPrompt);
 
       // Create the entry for just this one prompt
       const name = `${targetPrompt.name}:${serverName}`;
@@ -114,7 +113,7 @@ async function getServerMCPPrompt(mcpManager, searchName, promptName) {
       return availablePrompts[name];
     } else {
       const promptValues = cachedPrompts[searchName];
-      console.log("promptValyes", promptValues)
+      console.log('promptValyes', promptValues);
       const serverName = searchName.split('_mcp_')[1];
 
       availablePrompts[searchName] = {
@@ -215,7 +214,8 @@ async function getCachedPrompts(options = {}) {
  * @returns {Promise<boolean>} Whether the operation was successful
  */
 async function setCachedPrompts(prompts, options = {}) {
-  console.log("set cached prompts", prompts, options);
+  console.log('set cached prompts', prompts, options);
+  console.log('get log stores cached prompts 2');
   const cache = getLogStores(CacheKeys.CONFIG_STORE);
   const { userId, roleId, groupId, isGlobal = true, ttl } = options;
 
@@ -249,6 +249,7 @@ async function setCachedPrompts(prompts, options = {}) {
  * @returns {Promise<void>}
  */
 async function invalidateCachedPrompts(options = {}) {
+  console.log('get log stores cached prompts 3');
   const cache = getLogStores(CacheKeys.CONFIG_STORE);
   const { userId, roleId, groupId, invalidateGlobal = false, invalidateEffective = true } = options;
 
@@ -292,6 +293,7 @@ async function mergeAppPrompts(appPrompts) {
     const cachedPrompts = await getCachedPrompts({ includeGlobal: true });
     const mergdPrompts = { ...cachedPrompts, ...appPrompts };
     await setCachedPrompts(mergdPrompts, { isGlobal: true });
+    console.log('get log stores cached prompts 5');
     const cache = getLogStores(CacheKeys.CONFIG_STORE);
     await cache.delete(CacheKeys.MCP_PROMPTS);
     console.log(`Merged ${count} app-level prompts`);
@@ -324,6 +326,7 @@ async function computeEffectivePrompts(userId, context = {}, ttl) {
 
   if (prompts) {
     // Cache the computed result
+    console.log('get log stores cached prompts 4');
     const cache = getLogStores(CacheKeys.CONFIG_STORE);
     await cache.set(PromptCacheKeys.EFFECTIVE(userId), prompts, ttl);
   }
@@ -408,15 +411,15 @@ const MCPCacheKeys = {
  * @returns {Promise<Object|null>} The cached MCP prompts or null if not found
  */
 async function getCachedMCPPrompts(options = {}) {
-  console.log("get cached prompts", options);
+  console.log('get cached prompts', options);
   const { userId, serverName, promptName } = options;
   if (!userId) {
     throw new Error('User ID is required for MCP prompts caching');
   }
-
+  console.log('get log stores cached prompts 9');
   const cache = getLogStores(CacheKeys.CONFIG_STORE);
   let cacheKey;
-  console.log("get cached prompts 2", cache);
+  console.log('get cached prompts 2', cache);
   if (promptName && serverName) {
     // Get specific prompt
     cacheKey = MCPCacheKeys.PROMPT(userId, serverName, promptName);
@@ -447,7 +450,7 @@ async function setCachedMCPPrompts(prompts, options = {}) {
   if (!userId) {
     throw new Error('User ID is required for MCP prompts caching');
   }
-
+  console.log('get log stores cached prompts 7');
   const cache = getLogStores(CacheKeys.CONFIG_STORE);
   let cacheKey;
 
@@ -480,7 +483,7 @@ async function invalidateCachedMCPPrompts(options = {}) {
   if (!userId) {
     throw new Error('User ID is required for MCP prompts cache invalidation');
   }
-
+  console.log('get log stores cached prompts 6');
   const cache = getLogStores(CacheKeys.CONFIG_STORE);
   const keysToDelete = [];
 

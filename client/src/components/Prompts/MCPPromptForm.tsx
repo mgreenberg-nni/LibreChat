@@ -7,7 +7,12 @@ import { useParams } from 'react-router-dom';
 import { useForm, FormProvider } from 'react-hook-form';
 import { Button, Skeleton, useToastContext } from '@librechat/client';
 import { Permissions, PermissionTypes } from 'librechat-data-provider';
-import type { TCreatePrompt, TMCPPromptArgument, MCPPromptResponse, TPromptGroup } from 'librechat-data-provider';
+import type {
+  TCreatePrompt,
+  TMCPPromptArgument,
+  MCPPromptResponse,
+  TPromptGroup,
+} from 'librechat-data-provider';
 import {
   useAddPromptToGroup,
   useUpdatePromptGroup,
@@ -49,7 +54,6 @@ const RightPanel = React.memo(
     selectionIndex,
     setSelectionIndex,
   }: RightPanelProps) => {
-
     const editorMode = useRecoilValue(store.promptsEditorMode);
     const hasShareAccess = useHasAccess({
       permissionType: PermissionTypes.PROMPTS,
@@ -125,7 +129,7 @@ RightPanel.displayName = 'RightPanel';
 
 const MCPPromptForm = () => {
   const params = useParams();
-  console.log("params", params);
+  console.log('params', params);
   const localize = useLocalize();
   const { showToast } = useToastContext();
   const alwaysMakeProd = useRecoilValue(store.alwaysMakeProd);
@@ -154,18 +158,18 @@ const MCPPromptForm = () => {
     queryClient.invalidateQueries({
       queryKey: ['mcpPrompt', serverPromptCombined],
     });
-}, [serverPromptCombined, queryClient]);
+  }, [serverPromptCombined, queryClient]);
 
   const { data: group, isLoading: isLoadingGroup } = useGetMCPPromptGroup(serverPromptCombined, {
     staleTime: 0, // Always consider data stale
-});
+  });
 
   const { data: mcp_prompts, isLoading: isLoadingPrompts } = useGetMCPPrompt(serverPromptCombined, {
     staleTime: 0, // Always consider data stale
   });
 
-console.log("prompts mcp", mcp_prompts, serverPromptCombined);
-console.log("group mcp", group, group?.description);
+  console.log('prompts mcp', mcp_prompts, serverPromptCombined);
+  console.log('group mcp', group, group?.description);
 
   const canEdit = false;
   const methods = useForm({
@@ -178,11 +182,11 @@ console.log("group mcp", group, group?.description);
   const { handleSubmit, setValue, reset, watch } = methods;
   const promptText = mcp_prompts?.description;
 
-  console.log("prompt text", promptText);
+  console.log('prompt text', promptText);
 
   const selectedPrompt = useMemo(() => mcp_prompts ?? undefined, [mcp_prompts]);
 
-  console.log("selectedPRompts", selectedPrompt, selectionIndex, mcp_prompts);
+  console.log('selectedPRompts', selectedPrompt, selectionIndex, mcp_prompts);
 
   const selectedPromptId = useMemo(() => selectedPrompt?.name, [selectedPrompt?.name]);
 
@@ -198,7 +202,7 @@ console.log("group mcp", group, group?.description);
   const makeProductionMutation = useMakePromptProduction();
   const addPromptToGroupMutation = useAddPromptToGroup({
     onMutate: (variables) => {
-        console.log("variables", variables);
+      console.log('variables', variables);
       reset(
         {
           mcp_prompt: variables.prompt.prompt,
@@ -208,7 +212,7 @@ console.log("group mcp", group, group?.description);
       );
     },
     onSuccess(data) {
-        console.log("data on sucess", data)
+      console.log('data on sucess', data);
       if (
         alwaysMakeProd &&
         data.prompt.groupId != null &&
@@ -248,7 +252,7 @@ console.log("group mcp", group, group?.description);
         console.error('No groupId available');
         return;
       }
-        console.log("value temp", value)
+      console.log('value temp', value);
       const tempPrompt: TCreatePrompt = {
         prompt: {
           type: 'text',
@@ -257,7 +261,7 @@ console.log("group mcp", group, group?.description);
         },
       };
 
-      console.log("temp Prompt", tempPrompt);
+      console.log('temp Prompt', tempPrompt);
 
       if (value === selectedPrompt.name) {
         return;
@@ -318,7 +322,7 @@ console.log("group mcp", group, group?.description);
       if (!group || !group.name) {
         return console.warn('Group not found');
       }
-      console.log("group handle", group, oneliner);
+      console.log('group handle', group, oneliner);
       debouncedUpdateOneliner(group.name, oneliner, updateGroupMutation.mutate);
     },
     [group, updateGroupMutation.mutate, debouncedUpdateOneliner],
@@ -334,7 +338,7 @@ console.log("group mcp", group, group?.description);
 
   const groupName = group.name;
   const serverName = group.mcpServerName ?? mcp_prompts?.promptKey.split('_mcp_')[1];
-  console.log("serverName DEscription", groupName, group, mcp_prompts);
+  console.log('serverName DEscription', groupName, group, mcp_prompts);
   return (
     <FormProvider {...methods}>
       <form

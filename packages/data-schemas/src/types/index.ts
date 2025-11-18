@@ -11,6 +11,7 @@ export * from './banner';
 export * from './message';
 export * from './agent';
 export * from './agentCategory';
+export * from './artifactCache';
 export * from './role';
 export * from './action';
 export * from './assistant';

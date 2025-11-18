@@ -52,6 +52,7 @@ const useDefaultConvo = () => {
       endpoint,
       lastConversationSetup: preset as TConversation,
       models,
+      useDefaultLastModel: null,
     });
 
     if (!cleanOutput) {

@@ -184,9 +184,9 @@ const getPromptGroups = async (req, filter) => {
 
     let combinedQuery = query;
 
-    console.log("MCP Prompts category detected, fetching cached prompts");
+    console.log('MCP Prompts category detected, fetching cached prompts');
     const mcpPrompts = await getCachedPrompts({ isGlobal: true });
-    console.log("MCP Prompts", mcpPrompts);
+    console.log('MCP Prompts', mcpPrompts);
 
     if (searchShared) {
       // const projects = req.user.projects || []; // TODO: handle multiple projects
@@ -445,7 +445,7 @@ module.exports = {
         ...prompt,
         author,
       };
-      console.log("newPromptData", prompt);
+      console.log('newPromptData', prompt);
       /** @type {TPrompt} */
       let newPrompt;
       try {
@@ -545,7 +545,7 @@ module.exports = {
     }
   },
   getMCPPromptGroup: async (serverName, promptName) => {
-    logger.debug("getMCPPromptGroup", serverName, promptName)
+    logger.debug('getMCPPromptGroup', serverName, promptName);
     try {
       const mcpManager = getMCPManager();
       return await getServerMCPPrompt(mcpManager, serverName, promptName);
@@ -555,7 +555,7 @@ module.exports = {
     }
   },
   getMCPPrompt: async (serverName, promptName, userId, combinedNames) => {
-    logger.debug("getMCPPrompt", serverName, promptName)
+    logger.debug('getMCPPrompt', serverName, promptName);
     try {
       let options = { userId, serverName, promptName };
       let cachedPrompt = await getCachedPrompts(options);

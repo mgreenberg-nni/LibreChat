@@ -70,25 +70,30 @@ export const PromptGroupsProvider = ({ children }: { children: ReactNode }) => {
   const { data: mcpPromptsData, isLoading: mcpIsLoading } = useGetAllMCPPrompts({
     select: (data: MCPPromptResponseArray): MCPPromptResponse[] => {
       const allPrompts = Object.entries(data).map(([key, prompt]) => {
-        const serverName = prompt.mcpServerName ? prompt.mcpServerName : key.split('_mcp_')[1];
+        const typedPrompt = prompt as MCPPromptResponse;
+        const serverName = typedPrompt.mcpServerName
+          ? typedPrompt.mcpServerName
+          : key.split('_mcp_')[1];
         return {
-          name: prompt.name,
-          description: prompt.description ?? '',
-          promptKey: prompt.name + '_mcp_' + prompt.mcpServerName,
-          mcpServerName: prompt.mcpServerName ?? serverName,
+          name: typedPrompt.name,
+          description: typedPrompt.description ?? '',
+          promptKey: typedPrompt.name + '_mcp_' + typedPrompt.mcpServerName,
+          mcpServerName: typedPrompt.mcpServerName ?? serverName,
           category: 'mcpServer',
           authorName: 'MCP Server',
-          arguments: prompt.arguments,
+          arguments: typedPrompt.arguments,
         };
       });
 
       if (promptGroupsNav.name) {
         const codePrompts = allPrompts.filter((prompt) => {
-          const hasCodeInName = prompt.name.toLowerCase().includes(promptGroupsNav.name.toLowerCase());
+          const hasCodeInName = prompt.name
+            .toLowerCase()
+            .includes(promptGroupsNav.name.toLowerCase());
           console.log(`Filtering "${prompt.name}" (name defined):`, hasCodeInName);
           return hasCodeInName;
         });
-        console.log("Filtered prompts (name is defined):", codePrompts);
+        console.log('Filtered prompts (name is defined):', codePrompts);
         return codePrompts;
       } else {
         return allPrompts;
@@ -118,7 +123,7 @@ export const PromptGroupsProvider = ({ children }: { children: ReactNode }) => {
 
 export const usePromptGroupsContext = () => {
   const context = useContext(PromptGroupsContext);
-  console.log("context group", context)
+  console.log('context group', context);
   if (!context) {
     throw new Error('usePromptGroupsContext must be used within a PromptGroupsProvider');
   }

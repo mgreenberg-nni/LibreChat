@@ -9,7 +9,7 @@ import rehypeHighlight from 'rehype-highlight';
 import remarkDirective from 'remark-directive';
 import type { Pluggable } from 'unified';
 import { Citation, CompositeCitation, HighlightedText } from '~/components/Web/Citation';
-import { Artifact, artifactPlugin } from '~/components/Artifacts/Artifact';
+import { Artifact, ArtifactUpdate, artifactPlugin } from '~/components/Artifacts/Artifact';
 import { ArtifactProvider, CodeBlockProvider } from '~/Providers';
 import MarkdownErrorBoundary from './MarkdownErrorBoundary';
 import { langSubset, preprocessLaTeX } from '~/utils';
@@ -25,6 +25,8 @@ type TContentProps = {
 const Markdown = memo(({ content = '', isLatestMessage }: TContentProps) => {
   const LaTeXParsing = useRecoilValue<boolean>(store.LaTeXParsing);
   const isInitializing = content === '';
+
+  console.log('markdown content', content);
 
   const currentContent = useMemo(() => {
     if (isInitializing) {
@@ -57,6 +59,7 @@ const Markdown = memo(({ content = '', isLatestMessage }: TContentProps) => {
     unicodeCitation,
   ];
 
+  // console.log('artifact markdown', Artifact);
   if (isInitializing) {
     return (
       <div className="absolute">
@@ -83,6 +86,7 @@ const Markdown = memo(({ content = '', isLatestMessage }: TContentProps) => {
                 p,
                 img,
                 artifact: Artifact,
+                artifactupdate: ArtifactUpdate,
                 citation: Citation,
                 'highlighted-text': HighlightedText,
                 'composite-citation': CompositeCitation,
