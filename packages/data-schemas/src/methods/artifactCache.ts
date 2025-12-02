@@ -12,6 +12,18 @@ export function createArtifactCacheMethods(mongoose: typeof import('mongoose')) 
     try {
       const ArtifactCache = mongoose.models.ArtifactCache;
 
+      console.log('💾💾💾 [DB] saveArtifactCache - ENTRY DATA:', {
+        userId: entry.userId,
+        artifactId: entry.artifactId,
+        cacheType: entry.cacheType,
+        conversationId: entry.conversationId,
+        messageId: entry.messageId,
+        hasData: !!entry.data,
+        hasConversationId: !!entry.conversationId,
+        conversationIdType: typeof entry.conversationId,
+        conversationIdValue: entry.conversationId || 'MISSING!',
+      });
+
       const result = await ArtifactCache.findOneAndUpdate(
         {
           userId: entry.userId,
@@ -29,9 +41,17 @@ export function createArtifactCacheMethods(mongoose: typeof import('mongoose')) 
         },
       );
 
+      console.log('✅✅✅ [DB] saveArtifactCache - SAVED TO DATABASE:', {
+        artifactId: result.artifactId,
+        cacheType: result.cacheType,
+        conversationId: result.conversationId,
+        savedConversationId: result.conversationId || 'NOT SAVED!',
+        hasConversationId: !!result.conversationId,
+      });
+
       return result;
     } catch (error) {
-      console.error('Error saving artifact cache:', error);
+      console.error('❌❌❌ [DB] Error saving artifact cache:', error);
       return null;
     }
   }
@@ -158,10 +178,38 @@ export function createArtifactCacheMethods(mongoose: typeof import('mongoose')) 
     try {
       const ArtifactCache = mongoose.models.ArtifactCache;
 
+      console.log('🗄️ [DB] getConversationArtifactCache - Query:', {
+        userId,
+        conversationId,
+        conversationIdType: typeof conversationId,
+        conversationIdLength: conversationId?.length,
+      });
+
       const results = await ArtifactCache.find({
         userId,
         conversationId,
       }).sort({ updatedAt: -1 });
+
+      console.log('🗄️ [DB] getConversationArtifactCache - Results:', {
+        resultsCount: results.length,
+        resultConversationIds: results.map((r) => r.conversationId),
+        resultArtifactIds: results.map((r) => r.artifactId),
+      });
+
+      // DIAGNOSTIC: If we got 0 results, check if there are ANY entries for this user
+      if (results.length === 0) {
+        const allUserEntries = await ArtifactCache.find({ userId }).limit(10);
+        console.warn('⚠️ [DB] No entries found for conversationId! Checking all user entries:', {
+          queriedConversationId: conversationId,
+          totalUserEntries: allUserEntries.length,
+          sampleConversationIds: allUserEntries.map((e) => ({
+            conversationId: e.conversationId,
+            artifactId: e.artifactId,
+            cacheType: e.cacheType,
+            matches: e.conversationId === conversationId,
+          })),
+        });
+      }
 
       return results;
     } catch (error) {

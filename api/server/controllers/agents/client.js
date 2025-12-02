@@ -25,6 +25,7 @@ const {
   formatAgentMessages,
   getTokenCountForMessage,
   createMetadataAggregator,
+  SplitStreamHandler: _Handler,
 } = require('@librechat/agents');
 const {
   Constants,
@@ -37,6 +38,7 @@ const {
   AgentCapabilities,
   bedrockInputSchema,
   removeNullishValues,
+  temporaryChatPermissionsSchema,
 } = require('librechat-data-provider');
 const { initializeAgent } = require('~/server/services/Endpoints/agents/agent');
 const { spendTokens, spendStructuredTokens } = require('~/models/spendTokens');
@@ -69,10 +71,10 @@ const omitTitleOptions = new Set([
  * @param {string} endpoint
  */
 const payloadParser = ({ req, agent, endpoint }) => {
-  console.log('payloadParser', req.body.endpointOption.model_parameters);
+      console.log("payloadParser", req.body.endpointOption.model_parameters);
   if (isAgentsEndpoint(endpoint)) {
-    console.log('is agent?', agent.model_parameters);
-    return { model: undefined };
+   console.log("is agent?", agent.model_parameters);
+   return { model: undefined };
   } else if (endpoint === EModelEndpoint.bedrock) {
     const parsedValues = bedrockInputSchema.parse(agent.model_parameters);
     if (parsedValues.thinking == null) {
@@ -95,10 +97,11 @@ function createTokenCounter(encoding) {
 }
 
 function logToolError(graph, error, toolId) {
-  logAxiosError({
+  logger.error(
+    '[api/server/controllers/agents/client.js #chatCompletion] Tool Error',
     error,
-    message: `[api/server/controllers/agents/client.js #chatCompletion] Tool Error "${toolId}"`,
-  });
+    toolId,
+  );
 }
 
 /**
@@ -248,6 +251,7 @@ class AgentClient extends BaseClient {
     /** @type {ArtifactPromises} */
     this.artifactPromises = artifactPromises;
     /** @type {AgentClientOptions} */
+    // console.log("clientOptions", clientOptions);
     this.options = Object.assign({ endpoint: options.endpoint }, clientOptions);
     /** @type {string} */
     this.model = this.options.agent.model_parameters.model;
@@ -271,7 +275,7 @@ class AgentClient extends BaseClient {
    * Returns the aggregated content parts for the current run.
    * @returns {MessageContentComplex[]} */
   getContentParts() {
-    console.log('this.contentParts', this.contentParts);
+    console.log("this.contentParts", this.contentParts)
     return this.contentParts;
   }
 
@@ -511,6 +515,8 @@ class AgentClient extends BaseClient {
       messages,
     };
 
+    //console.log("payload client.js", payload);
+
     if (promptTokens >= 0 && typeof opts?.getReqData === 'function') {
       opts.getReqData({ promptTokens });
     }
@@ -576,8 +582,8 @@ class AgentClient extends BaseClient {
       );
       return;
     }
-    const appConfig = this.options.req.config;
-    const memoryConfig = appConfig.memory;
+    /** @type {TCustomConfig['memory']} */
+    const memoryConfig = this.options.req?.app?.locals?.memory;
     if (!memoryConfig || memoryConfig.disabled === true) {
       return;
     }
@@ -585,7 +591,7 @@ class AgentClient extends BaseClient {
     /** @type {Agent} */
     let prelimAgent;
     const allowedProviders = new Set(
-      appConfig?.endpoints?.[EModelEndpoint.agents]?.allowedProviders,
+      this.options.req?.app?.locals?.[EModelEndpoint.agents]?.allowedProviders,
     );
     try {
       if (memoryConfig.agent?.id != null && memoryConfig.agent.id !== this.options.agent.id) {
@@ -631,6 +637,7 @@ class AgentClient extends BaseClient {
 
     const llmConfig = Object.assign(
       {
+        //provider: 'custom',
         provider: agent.provider,
         model: agent.model,
       },
@@ -707,8 +714,8 @@ class AgentClient extends BaseClient {
       if (this.processMemory == null) {
         return;
       }
-      const appConfig = this.options.req.config;
-      const memoryConfig = appConfig.memory;
+      /** @type {TCustomConfig['memory']} */
+      const memoryConfig = this.options.req?.app?.locals?.memory;
       const messageWindowSize = memoryConfig?.messageWindowSize ?? 5;
 
       let messagesToProcess = [...messages];
@@ -758,13 +765,7 @@ class AgentClient extends BaseClient {
    * @param {AppConfig['transactions']} [params.transactions]
    * @param {UsageMetadata[]} [params.collectedUsage=this.collectedUsage]
    */
-  async recordCollectedUsage({
-    model,
-    balance,
-    transactions,
-    context = 'message',
-    collectedUsage = this.collectedUsage,
-  }) {
+  async recordCollectedUsage({ model, context = 'message', collectedUsage = this.collectedUsage }) {
     if (!collectedUsage || !collectedUsage.length) {
       return;
     }
@@ -786,8 +787,6 @@ class AgentClient extends BaseClient {
 
       const txMetadata = {
         context,
-        balance,
-        transactions,
         conversationId: this.conversationId,
         user: this.user ?? this.options.req.user?.id,
         endpointTokenConfig: this.options.endpointTokenConfig,
@@ -932,7 +931,6 @@ class AgentClient extends BaseClient {
       };
 
       const toolSet = new Set((this.options.agent.tools ?? []).map((tool) => tool && tool.name));
-      console.log('toolSEt', this.options.agent.tools);
       let { messages: initialMessages, indexTokenCountMap } = formatAgentMessages(
         payload,
         this.indexTokenCountMap,
@@ -948,11 +946,11 @@ class AgentClient extends BaseClient {
         let mcpPromptData = '';
         if (mcpPrompts.length > 0) {
           const cachedPrompts = await getCachedPrompts();
-          console.log('mcpPrompts', mcpPrompts);
+          console.log("mcpPrompts", mcpPrompts);
           for (const prompt of mcpPrompts) {
-            console.log('prompt run agent', prompt);
+            console.log("prompt run agent", prompt);
             let cachedPrompt = cachedPrompts[prompt];
-            console.log('mcpPRomptData', cachedPrompt);
+            console.log("mcpPRomptData", cachedPrompt);
             mcpPromptData += cachedPrompt ? `\n${cachedPrompt.description}` : '';
           }
         }
@@ -982,13 +980,15 @@ class AgentClient extends BaseClient {
           agent.model_parameters.model.match(regex),
         );
 
+        // Extract extraSystemInstructions for artifact handling
+        const extraSystemInstructions = this.options.req.body.extraSystemInstructions;
+        const hasArtifactInstructions = extraSystemInstructions?.includes('artifactupdate');
+        const forceSystemMessage = hasArtifactInstructions && noSystemMessages;
+        const effectiveNoSystemMessages = noSystemMessages && !forceSystemMessage;
+
         const systemMessage = Object.values(agent.toolContextMap ?? {})
           .join('\n')
           .trim();
-
-        const extraSystemInstructions = this.options.req.body.extraSystemInstructions;
-
-        console.log('during run agent', this.options.req.body.extraSystemInstructions);
 
         let systemContent = [
           systemMessage,
@@ -1000,9 +1000,9 @@ class AgentClient extends BaseClient {
           .join('\n')
           .trim();
         // const promotSet = new Set((this.options.agent.prompt ?? []).map((tool) => tool && tool.name));
-        console.log('systemContent client.js', systemMessage, systemContent, mcpPromptData);
+          console.log("systemContent client.js", systemMessage, systemContent, mcpPromptData);
 
-        if (noSystemMessages === true) {
+        if (effectiveNoSystemMessages === true) {
           agent.instructions = undefined;
           agent.additional_instructions = undefined;
         } else {
@@ -1010,7 +1010,7 @@ class AgentClient extends BaseClient {
           agent.additional_instructions = undefined;
         }
 
-        if (noSystemMessages === true && systemContent?.length) {
+        if (effectiveNoSystemMessages === true && systemContent?.length) {
           const latestMessageContent = _messages.pop().content;
           if (typeof latestMessageContent !== 'string') {
             latestMessageContent[0].text = [systemContent, latestMessageContent[0].text].join('\n');
@@ -1024,10 +1024,13 @@ class AgentClient extends BaseClient {
         if (agent.useLegacyContent === true) {
           messages = formatContentStrings(messages);
         }
-        const defaultHeaders =
-          agent.model_parameters?.clientOptions?.defaultHeaders ??
-          agent.model_parameters?.configuration?.defaultHeaders;
-        if (defaultHeaders?.['anthropic-beta']?.includes('prompt-caching')) {
+        console.log("agent.model_parameters?.clientOptions", agent.model_parameters);
+        if (
+          agent.model_parameters?.clientOptions?.defaultHeaders?.['anthropic-beta']?.includes(
+            'prompt-caching',
+          ) ||
+          agent.model_parameters?.promptCache == true
+        ) {
           messages = addCacheControl(messages);
         }
 
@@ -1073,29 +1076,29 @@ class AgentClient extends BaseClient {
         //  console.log("config 2", config, messages);
         // console.log("run 2", run.Graph.clientOptions, run.Graph.boundModel, run.Graph.boundModel.lc_kwargs.configuration.baseURL);
         if (run.Graph.boundModel?.thinking || run.Graph.clientOptions?.thinking) {
-          console.log('thinking');
+           console.log("thinking");
           if (!run.Graph.boundModel?.modelKwargs) {
             run.Graph.boundModel.modelKwargs = {};
-          }
+           }
           run.Graph.boundModel.modelKwargs.thinking = {
             type: 'enabled',
             budget_tokens: run.Graph.boundModels?.thinkingBudget
               ? run.Graph.clientOptions.thinkingBudget
               : 2000,
-          };
+          }
           delete run.Graph.boundModel.temperature;
         } else if (
           run.Graph.boundModel?.reasoning_effort ||
           run.Graph.boundModel?.reasoning ||
           run.Graph.clientOptions?.reasoning_effort
         ) {
-          console.log('run reasoning');
+          console.log("run reasoning");
           run.Graph.boundModel.modelKwargs.thinking = {
             type: 'enabled',
             budget_tokens: run.Graph.boundModels?.thinkingBudget
               ? run.Graph.clientOptions.thinkingBudget
               : 2000,
-          };
+          }
           delete run.Graph.boundModel.temperature;
         }
 
@@ -1104,8 +1107,6 @@ class AgentClient extends BaseClient {
             [Callback.TOOL_ERROR]: logToolError,
           },
         });
-
-        config.signal = null;
       };
 
       await runAgents(initialMessages);
@@ -1192,21 +1193,18 @@ class AgentClient extends BaseClient {
     }
     const { handleLLMEnd, collected: collectedMetadata } = createMetadataAggregator();
     const { req, res, agent } = this.options;
-    const appConfig = req.config;
     let endpoint = agent.endpoint;
-    console.log('agent', agent, endpoint);
+    console.log("agent", agent, endpoint)
     /** @type {import('@librechat/agents').ClientOptions} */
     let clientOptions = {
       model: agent.model || agent.model_parameters.model,
     };
 
-    let titleProviderConfig = getProviderConfig({ provider: endpoint, appConfig });
-
+    let titleProviderConfig = await getProviderConfig(endpoint);
+  console.log("agent", agent, endpoint, titleProviderConfig)
     /** @type {TEndpoint | undefined} */
     const endpointConfig =
-      appConfig.endpoints?.all ??
-      appConfig.endpoints?.[endpoint] ??
-      titleProviderConfig.customEndpointConfig;
+      req.app.locals.all ?? req.app.locals[endpoint] ?? titleProviderConfig.customEndpointConfig;
     if (!endpointConfig) {
       logger.debug(
         `[api/server/controllers/agents/client.js #titleConvo] No endpoint config for "${endpoint}"`,
@@ -1222,10 +1220,7 @@ class AgentClient extends BaseClient {
 
     if (endpointConfig?.titleEndpoint && endpointConfig.titleEndpoint !== endpoint) {
       try {
-        titleProviderConfig = getProviderConfig({
-          provider: endpointConfig.titleEndpoint,
-          appConfig,
-        });
+        titleProviderConfig = await getProviderConfig(endpointConfig.titleEndpoint);
         endpoint = endpointConfig.titleEndpoint;
       } catch (error) {
         logger.warn(
@@ -1234,7 +1229,7 @@ class AgentClient extends BaseClient {
         );
         // Fall back to original provider config
         endpoint = agent.endpoint;
-        titleProviderConfig = getProviderConfig({ provider: endpoint, appConfig });
+        titleProviderConfig = await getProviderConfig(endpoint);
       }
     }
 
@@ -1356,14 +1351,10 @@ class AgentClient extends BaseClient {
         };
       });
 
-      const balanceConfig = getBalanceConfig(appConfig);
-      const transactionsConfig = getTransactionsConfig(appConfig);
       await this.recordCollectedUsage({
-        collectedUsage,
-        context: 'title',
         model: clientOptions.model,
-        balance: balanceConfig,
-        transactions: transactionsConfig,
+        context: 'title',
+        collectedUsage,
       }).catch((err) => {
         logger.error(
           '[api/server/controllers/agents/client.js #titleConvo] Error recording collected usage',
@@ -1374,8 +1365,6 @@ class AgentClient extends BaseClient {
       return sanitizeTitle(titleResult.title);
     } catch (err) {
       logger.error('[api/server/controllers/agents/client.js #titleConvo] Error', err);
-      console.log('error', err, clientOptions);
-      console.log('agent', endpointConfig);
       return;
     }
   }
@@ -1384,26 +1373,17 @@ class AgentClient extends BaseClient {
    * @param {object} params
    * @param {number} params.promptTokens
    * @param {number} params.completionTokens
-   * @param {string} [params.model]
    * @param {OpenAIUsageMetadata} [params.usage]
-   * @param {AppConfig['balance']} [params.balance]
+   * @param {string} [params.model]
    * @param {string} [params.context='message']
    * @returns {Promise<void>}
    */
-  async recordTokenUsage({
-    model,
-    usage,
-    balance,
-    promptTokens,
-    completionTokens,
-    context = 'message',
-  }) {
+  async recordTokenUsage({ model, promptTokens, completionTokens, usage, context = 'message' }) {
     try {
       await spendTokens(
         {
           model,
           context,
-          balance,
           conversationId: this.conversationId,
           user: this.user ?? this.options.req.user?.id,
           endpointTokenConfig: this.options.endpointTokenConfig,
@@ -1420,7 +1400,6 @@ class AgentClient extends BaseClient {
         await spendTokens(
           {
             model,
-            balance,
             context: 'reasoning',
             conversationId: this.conversationId,
             user: this.user ?? this.options.req.user?.id,

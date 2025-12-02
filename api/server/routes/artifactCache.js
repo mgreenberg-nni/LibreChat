@@ -26,6 +26,19 @@ router.post('/', artifactCachePayloadLimit, async (req, res) => {
     const { artifactId, cacheType, data, conversationId, messageId, expiresAt } = req.body;
     const userId = req.user.id;
 
+    console.log('📥📥📥 [Backend] POST /artifact-cache - REQUEST BODY:', {
+      artifactId,
+      cacheType,
+      conversationId,
+      messageId,
+      userId,
+      hasConversationId: !!conversationId,
+      conversationIdType: typeof conversationId,
+      conversationIdValue: conversationId || 'MISSING!',
+      hasData: !!data,
+      dataKeys: data ? Object.keys(data) : [],
+    });
+
     if (!artifactId || !cacheType || !data) {
       return res.status(400).json({
         error: 'Missing required fields: artifactId, cacheType, data',
@@ -48,8 +61,22 @@ router.post('/', artifactCachePayloadLimit, async (req, res) => {
       expiresAt: expiresAt ? new Date(expiresAt) : undefined,
     };
 
-    const result = await saveArtifactCache(entry);
+    console.log('📦 [Backend] Calling saveArtifactCache with entry:', {
+      userId: entry.userId,
+      artifactId: entry.artifactId,
+      cacheType: entry.cacheType,
+      conversationId: entry.conversationId,
+      hasConversationId: !!entry.conversationId,
+    });
 
+    const result = await saveArtifactCache(entry);
+    
+    console.log('✅ [Backend] POST /artifact-cache - SAVE RESULT:', {
+      success: !!result,
+      conversationId: result?.conversationId,
+      savedConversationId: result?.conversationId || 'NOT SAVED!',
+    });
+    
     if (!result) {
       return res.status(500).json({
         error: 'Failed to save artifact cache entry',
@@ -78,7 +105,26 @@ router.get('/conversation/:conversationId', async (req, res) => {
     const { conversationId } = req.params;
     const userId = req.user.id;
 
+    console.log('🔍 [Backend] GET /artifact-cache/conversation - Request:', {
+      conversationId,
+      userId,
+    });
+
     const results = await getConversationArtifactCache(userId, conversationId);
+
+    console.log('📦 [Backend] GET /artifact-cache/conversation - Results:', {
+      conversationId,
+      userId,
+      resultsCount: results.length,
+      resultTypes: results.map((r) => r.cacheType),
+      selectionEntries: results
+        .filter((r) => r.cacheType === 'selection')
+        .map((r) => ({
+          artifactId: r.artifactId,
+          hasData: !!r.data,
+          dataKeys: r.data ? Object.keys(r.data) : [],
+        })),
+    });
 
     res.json({
       success: true,

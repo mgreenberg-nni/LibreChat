@@ -612,7 +612,7 @@ router.get('/prompts/:serverName', requireJwtAuth, async (req, res) => {
 
 router.get('/mcp-prompts', requireJwtAuth, async (req, res) => {
   try {
-    logger.debug("MCP prompts request", req.user?.id);
+    // logger.debug("MCP prompts request", req.user?.id);
     const user = req.user;
 
     if (!user?.id) {
@@ -626,7 +626,7 @@ router.get('/mcp-prompts', requireJwtAuth, async (req, res) => {
       });
       //logger.debug("cachedPrompts", cachedPrompts);
       if (cachedPrompts && Object.keys(cachedPrompts).length > 0) {
-        logger.debug("[MCP Get Prompts] Returning cached prompts for user", user.id);
+        // logger.debug("[MCP Get Prompts] Returning cached prompts for user", user.id);
         return res.json(cachedPrompts);
       }
     } catch (cacheError) {

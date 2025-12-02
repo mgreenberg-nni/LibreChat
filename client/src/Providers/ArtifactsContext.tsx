@@ -41,11 +41,6 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
         }
       });
 
-      console.log(
-        '🎯 [ArtifactsProvider] Found artifacts from all messages:',
-        allArtifactsFromConversation.length,
-      );
-
       if (allArtifactsFromConversation.length > 0) {
         // Group artifacts by base identifier, but keep BOTH original and updated versions
         const artifactsByIdentifier = new Map();
@@ -224,7 +219,15 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
 export function useArtifactsContext() {
   const context = useContext(ArtifactsContext);
   if (!context) {
-    throw new Error('useArtifactsContext must be used within ArtifactsProvider');
+    // Return a safe default instead of throwing
+    // This allows the component to work in contexts where the provider isn't available
+    console.warn('⚠️ useArtifactsContext called without ArtifactsProvider - using defaults');
+    return {
+      isSubmitting: false,
+      latestMessageId: null,
+      latestMessageText: '',
+      conversationId: null,
+    };
   }
   return context;
 }

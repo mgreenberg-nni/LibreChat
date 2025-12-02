@@ -367,6 +367,9 @@ export type artifactSectionUpdate = {
   fileKey?: string;
   originalText?: string;
   updateText?: string;
+  artifactId?: string | null;
+  artifactIndex?: number | null;
+  artifactMessageId?: string | null;
 };
 
 export type TOptions = {

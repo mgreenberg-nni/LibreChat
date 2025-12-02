@@ -36,9 +36,6 @@ export default function useSubmitMessage() {
   const activeConvos = useRecoilValue(store.allConversationsSelector);
   const setActivePrompt = useSetRecoilState(store.activePromptByIndex(index));
 
-  // const setArtifacts = useSetRecoilState(store.artifactsState);
-  // const setVisibleArtifacts = useSetRecoilState(store.visibleArtifacts);
-
   // Store callbacks in a ref to access them when responses arrive
   const responseCallbacksRef = useRef(new Map());
 
@@ -46,37 +43,13 @@ export default function useSubmitMessage() {
   useEffect(() => {
     if (!latestMessage) return;
     console.log('latestMessage', latestMessage);
-    // const updateItem = latestMessage?.content.find(
-    //   (item) =>
-    //     item &&
-    //     item.type === 'text' &&
-    //     typeof item.text === 'string' &&
-    //     item.text.includes('::artifactupdate'),
-    // );
-    // console.log('updateItem', updateItem);
-    // if (updateItem) {
-    //   const existingContent = latestMessage?.text || '';
-    //   const newContent = updateItem.text;
-    //   const sectionInfo = latestMessage?.sectionInfo || null;
-    //   const updatedSection = updateArtifactSection(existingContent, newContent, sectionInfo);
-    //   console.log("updatedSection", updatedSection);
-    //   if (updatedSection) {
-    //     const artifactId = latestMessage.artifactId;
-    //     const updatedArtifact = {
-    //       id: artifactId,
-    //       content: updatedSection,
-    //       lastUpdateTime: Date.now(),
-    //     };
-    //     setArtifacts((prev) => ({
-    //       ...prev,
-    //       [artifactId]: updatedArtifact,
-    //     }));
-    //     setVisibleArtifacts((prev) => ({
-    //       ...prev,
-    //       [artifactId]: updatedArtifact,
-    //     }));
-    //   }
-    // }
+    const updateItem = latestMessage?.content?.find(
+      (item) =>
+        item &&
+        item.type === 'text' &&
+        typeof item.text === 'string' &&
+        item.text.includes('::artifactupdate'),
+    );
     // Check if we have a callback for this message
     const messageKey = latestMessage.parentMessageId;
     console.log('messageKEy', messageKey, responseCallbacksRef.current);
@@ -220,7 +193,6 @@ If you provide code updates, make sure they are wrapped in code blocks using tri
           { overrideMessages: rootMessages },
         );
       }
-
       methods.reset();
     },
     [

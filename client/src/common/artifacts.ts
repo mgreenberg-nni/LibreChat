@@ -10,12 +10,14 @@ export interface Artifact {
   index?: number;
   messageId?: string;
   identifier?: string;
+  originalIdentifier?: string; // Preserves the base identifier across updates
   language?: string;
   content?: string;
   title?: string;
   type?: string;
   updatedContent?: string;
   isUpdate?: boolean;
+  isMerged?: boolean; // Flag to indicate content is already merged (prevents re-merging)
 }
 
 export interface SelectionRange {

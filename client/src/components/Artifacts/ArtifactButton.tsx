@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import debounce from 'lodash/debounce';
 import { useLocation } from 'react-router-dom';
-import { useRecoilState, useSetRecoilState, useResetRecoilState } from 'recoil';
+import { useRecoilState, useSetRecoilState } from 'recoil';
 import type { Artifact } from '~/common';
 import FilePreview from '~/components/Chat/Input/Files/FilePreview';
 import { cn, getFileType, logger, isArtifactRoute } from '~/utils';
@@ -12,20 +12,26 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
   const localize = useLocalize();
   const location = useLocation();
   const setVisible = useSetRecoilState(store.artifactsVisibility);
-  const [artifacts, setArtifacts] = useRecoilState(store.artifactsState);
+  const [_artifacts, setArtifacts] = useRecoilState(store.artifactsState);
   const [currentArtifactId, setCurrentArtifactId] = useRecoilState(store.currentArtifactId);
-  const resetCurrentArtifactId = useResetRecoilState(store.currentArtifactId);
   const isSelected = artifact?.id === currentArtifactId;
   const [visibleArtifacts, setVisibleArtifacts] = useRecoilState(store.visibleArtifacts);
+
+  // Get current conversation ID from URL
+  const currentConversationId = location.pathname.match(/\/c\/([^/]+)/)?.[1] || null;
 
   const debouncedSetVisibleRef = useRef(
     debounce(
       (artifactToSet: Artifact, currentVisible: Record<string, Artifact | undefined> | null) => {
         // Guard: Only update if the artifact is not already visible or has changed
-        console.log("existingArtifact:", currentVisible, artifactToSet);
+        console.log('existingArtifact:', currentVisible, artifactToSet);
         if (currentVisible) {
           const existingArtifact = currentVisible[artifactToSet.id];
-          console.log("existingArtifact content:", existingArtifact?.content, artifactToSet.content);
+          console.log(
+            'existingArtifact content:',
+            existingArtifact?.content,
+            artifactToSet.content,
+          );
           // if (existingArtifact && existingArtifact.content === artifactToSet.content) {
           //   console.log(
           //     'artifacts_visibility',
@@ -46,7 +52,7 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
           [artifactToSet.id]: artifactToSet,
         }));
       },
-      750,
+      100,
     ),
   );
 
@@ -81,12 +87,55 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
             setVisible(false);
             return;
           }
+
           console.log('[ArtifactButton] Clicked:', { id: artifact.id, title: artifact.title });
+
+          // CRITICAL: Check if this artifact belongs to the current conversation
+          // Artifacts are stored per-conversation, so clicking artifacts from other chats won't work
+          const artifactExistsInCurrentConversation = _artifacts?.[artifact.id] != null;
+
+          if (!artifactExistsInCurrentConversation) {
+            console.warn('⚠️ [ArtifactButton] Artifact does not belong to current conversation:', {
+              artifactId: artifact.id,
+              currentConversationId,
+              artifactInState: !!_artifacts?.[artifact.id],
+              message:
+                'This artifact belongs to a different conversation. Switch to that conversation to view it.',
+            });
+            // Don't open the artifact - it's not in the current conversation's state
+            return;
+          }
+
           setCurrentArtifactId(artifact.id);
           setVisible(true);
-          if (artifacts?.[artifact.id] == null) {
-            setArtifacts(visibleArtifacts);
+
+          // CRITICAL FIX: DO NOT copy visibleArtifacts to artifacts!
+          // visibleArtifacts may contain UPDATE artifacts with MERGED content,
+          // which would contaminate the artifacts state and cause duplication
+          // when applyAllPartialUpdates() runs again.
+          // Instead, only set artifacts if we need to add a NEW artifact
+          if (_artifacts?.[artifact.id] == null) {
+            console.warn('🚨 [ArtifactButton] Artifact not in artifacts state:', artifact.id);
+            console.warn(
+              '⚠️ [ArtifactButton] NOT copying visibleArtifacts to prevent contamination',
+            );
+
+            // SAFER: Only add THIS specific artifact, not all visibleArtifacts
+            // Check if it's a base artifact (not an update) before adding
+            if (!artifact.isUpdate) {
+              console.log('✅ [ArtifactButton] Adding BASE artifact to state:', artifact.id);
+              setArtifacts((prev) => ({
+                ...prev,
+                [artifact.id]: artifact,
+              }));
+            } else {
+              console.warn(
+                '⚠️ [ArtifactButton] Skipping UPDATE artifact - should already be in state:',
+                artifact.id,
+              );
+            }
           }
+
 
           setTimeout(() => {
             setCurrentArtifactId(artifact.id);

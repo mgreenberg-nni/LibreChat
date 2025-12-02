@@ -40,6 +40,19 @@ class ArtifactCacheApiService {
     } = {},
   ): Promise<ArtifactCacheApiEntry | null> {
     try {
+      // console.log('🌐🌐🌐 [ArtifactCacheApi.saveEntry] ========== FRONTEND API ENTRY ==========', {
+      //   artifactId,
+      //   cacheType,
+      //   conversationId: options.conversationId,
+      //   messageId: options.messageId,
+      //   hasConversationId: !!options.conversationId,
+      //   dataKeys: Object.keys(data),
+      //   dataContentLength: (data as any).content?.length || 0,
+      //   dataContentPreview: (data as any).content?.substring(0, 200) || 'NO CONTENT FIELD',
+      //   fullDataPreview: JSON.stringify(data).substring(0, 300),
+      //   timestamp: new Date().toISOString(),
+      // });
+
       const result: ArtifactCacheApiResponse = await request.post(this.baseUrl, {
         artifactId,
         cacheType,
@@ -47,14 +60,28 @@ class ArtifactCacheApiService {
         ...options,
       });
 
+      // console.log('🌐🌐🌐 [ArtifactCacheApi.saveEntry] ========== BACKEND RESPONSE ==========', {
+      //   success: result.success,
+      //   hasEntry: !!result.entry,
+      //   savedEntryId: result.entry?._id,
+      //   savedConversationId: result.entry?.conversationId,
+      //   savedArtifactId: result.entry?.artifactId,
+      //   error: result.error,
+      //   message: result.message,
+      // });
+
       if (!result.success) {
-        console.error('Failed to save artifact cache entry:', result.error || result.message);
+        console.error(
+          '❌ [ArtifactCacheApi] Failed to save artifact cache entry:',
+          result.error || result.message,
+        );
         return null;
       }
 
+      //console.log('✅✅✅ [ArtifactCacheApi.saveEntry] Successfully saved to database!');
       return result.entry || null;
     } catch (error) {
-      console.error('Error saving artifact cache entry:', error);
+      console.error('❌❌❌ [ArtifactCacheApi.saveEntry] EXCEPTION during API call:', error);
       return null;
     }
   }

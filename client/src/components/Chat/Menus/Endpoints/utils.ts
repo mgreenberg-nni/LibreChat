@@ -185,7 +185,7 @@ export const getDisplayValue = ({
     if (!endpoint) {
       return localize('com_ui_select_model');
     }
-
+    console.log(`agentsMap`, agentsMap, selectedValues.model);
     if (
       isAgentsEndpoint(endpoint.value) &&
       endpoint.agentNames &&

@@ -213,7 +213,11 @@ export default function AgentConfig() {
   console.log("savedPrompts", savedPrompts);
   // Check what group parent tools should be shown if any subtool is present
   Object.entries(mcpPrompts ?? {}).forEach(([promptId, promptObj]) => {
-    if (promptObj.promptKey.length) {
+    if (
+      promptObj?.promptKey &&
+      typeof promptObj.promptKey === 'string' &&
+      promptObj.promptKey.length > 0
+    ) {
       // Check if the single promptKey is in visiblePromptIds
       if (visiblePromptIds.has(promptObj.promptKey)) {
         visiblePromptIds.add(promptId);

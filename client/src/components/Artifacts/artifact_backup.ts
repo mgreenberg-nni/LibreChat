@@ -482,9 +482,9 @@ export function Artifact({
           console.log('baseContent', baseContent);
           finalContent = applyAllPartialUpdates(baseContent, _artifacts, existingArtifact.id);
           console.log('finalContent after applyPartialUpdate:', finalContent);
-          // if (artifact) {
-          //   artifact.content = finalContent;
-          // }
+          if (artifact) {
+            artifact.content = finalContent;
+          }
         } else if (codeBlocks.length > 0) {
           console.log('codeBlocks', codeBlocks);
           // If we have a code block, always use it as the new content for the update

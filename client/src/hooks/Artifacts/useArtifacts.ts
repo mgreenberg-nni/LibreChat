@@ -1,6 +1,7 @@
 import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { Constants } from 'librechat-data-provider';
 import { useRecoilState, useRecoilValue, useResetRecoilState } from 'recoil';
+import { useLocation } from 'react-router-dom';
 import { useArtifactsContext } from '~/Providers';
 import { logger } from '~/utils';
 import store from '~/store';
@@ -35,39 +36,75 @@ export const artifactRefreshTriggerState = createUniqueAtom({
 
 export default function useArtifacts() {
   const [activeTab, setActiveTab] = useState('preview');
-  const { isSubmitting, latestMessageId, latestMessageText, conversationId } =
-    useArtifactsContext();
+  const location = useLocation();
+  const artifactsContext = useArtifactsContext();
+
+  // Get conversationId from context with URL fallback
+  const conversationId =
+    artifactsContext.conversationId || location.pathname.match(/\/c\/([^/]+)/)?.[1] || null;
+  const { isSubmitting, latestMessageId, latestMessageText } = artifactsContext;
 
   const [artifacts, setArtifacts] = useRecoilState(store.artifactsState);
   const resetArtifacts = useResetRecoilState(store.artifactsState);
   const resetCurrentArtifactId = useResetRecoilState(store.currentArtifactId);
+  const resetArtifactsVisibility = useResetRecoilState(store.artifactsVisibility);
+  const resetVisibleArtifacts = useResetRecoilState(store.visibleArtifacts);
   const [currentArtifactId, setCurrentArtifactId] = useRecoilState(store.currentArtifactId);
   const [_refreshTrigger, setRefreshTrigger] = useRecoilState(artifactRefreshTriggerState);
+  const [cacheLoaded, setCacheLoaded] = useState(false);
 
-  // Initialize cache from localStorage on first load
+  // CRITICAL: Initialize cache FIRST before loading artifacts
+  // This ensures selection contexts are available when artifacts are merged
   useEffect(() => {
-    artifactCache.init();
-
-    // Load conversation cache from database on page refresh
-    if (conversationId && conversationId !== Constants.NEW_CONVO) {
-      console.log(
-        '🔄 [useArtifacts] Loading conversation cache from database for:',
-        conversationId,
-      );
-      artifactCache.loadConversationCache(conversationId).catch((error) => {
-        console.error('Failed to load conversation cache from database:', error);
+    const loadCache = async () => {
+      console.log('🔄 [useArtifacts] STEP 1: Initializing cache from localStorage');
+      console.log('🔍 [useArtifacts] ConversationId source:', {
+        fromContext: artifactsContext.conversationId,
+        fromURL: location.pathname.match(/\/c\/([^/]+)/)?.[1],
+        final: conversationId,
       });
-    }
-  }, [conversationId]);
+      artifactCache.init();
 
-  // CRITICAL: Hydrate artifacts with cached content on initial load/refresh
+      // Load conversation cache from database on page refresh
+      if (conversationId && conversationId !== Constants.NEW_CONVO) {
+        console.log(
+          '🔄 [useArtifacts] STEP 2: Loading conversation cache from database for:',
+          conversationId,
+        );
+        try {
+          await artifactCache.loadConversationCache(conversationId);
+          console.log(
+            '✅ [useArtifacts] Cache loaded successfully - selection cache size:',
+            artifactCache._selectionCache.size,
+          );
+          setCacheLoaded(true);
+        } catch (error) {
+          console.error('Failed to load conversation cache from database:', error);
+          setCacheLoaded(true); // Set to true even on error to unblock UI
+        }
+      } else {
+        console.log('✅ [useArtifacts] No conversation to load - cache ready');
+        setCacheLoaded(true); // No conversation to load, mark as ready
+      }
+    };
+
+    loadCache();
+  }, [conversationId, artifactsContext.conversationId, location.pathname]); // CRITICAL: Hydrate artifacts with cached content on initial load/refresh
+  // WAIT for cache to load before hydrating artifacts!
   useEffect(() => {
     if (!artifacts || Object.keys(artifacts).length === 0) {
       return;
     }
 
-    console.log('🔄 [useArtifacts] Checking for cached content to hydrate artifacts');
-    
+    // CRITICAL: Wait for cache to be loaded before hydrating
+    if (!cacheLoaded) {
+      console.log('⏳ [useArtifacts] Waiting for cache to load before hydrating artifacts');
+      return;
+    }
+
+    console.log(
+      '🔄 [useArtifacts] Checking for cached content to hydrate artifacts (cache is loaded)',
+    );
     // Check if any artifact has cached content that should be applied
     let hasUpdates = false;
     const updatedArtifacts = { ...artifacts };
@@ -75,16 +112,29 @@ export default function useArtifacts() {
     Object.keys(artifacts).forEach((artifactId) => {
       const artifact = artifacts[artifactId];
       if (!artifact) return;
-      
+
+      // CRITICAL: Skip hydration for update artifacts - they contain delta content only
+      // The component (Artifact.tsx) will compute the full merged content using useMemo
+      if (artifact.isUpdate) {
+        console.log('⏭️ Skipping cache hydration for update artifact:', artifactId);
+        return;
+      }
+
       const cachedContent = artifactCache.getContent(artifactId);
-      
+      console.log('Checking artifact for cache hydration:', {
+        artifactId,
+        artifact,
+        cachedContent,
+      });
+
       if (cachedContent && cachedContent.content !== artifact.content) {
-        console.log('💾 [useArtifacts] Hydrating artifact from cache:', {
+        console.log('💾 [useArtifacts] Hydrating BASE artifact from cache:', {
           artifactId,
+          isUpdate: artifact.isUpdate,
           cachedLength: cachedContent.content.length,
           currentLength: artifact.content?.length,
         });
-        
+
         updatedArtifacts[artifactId] = {
           ...artifact,
           id: artifact.id || artifactId,
@@ -99,7 +149,7 @@ export default function useArtifacts() {
       setArtifacts(updatedArtifacts);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationId]); // Only run on conversationId change (initial load/refresh)
+  }, [conversationId, cacheLoaded]); // CRITICAL: Also depend on cacheLoaded!
 
   const orderedArtifactIds = useMemo(() => {
     console.log('artifacts in order', artifacts);
@@ -116,18 +166,22 @@ export default function useArtifacts() {
   const lastRunMessageIdRef = useRef<string | null>(null);
   const prevConversationIdRef = useRef<string | null>(null);
   const pendingArtifactUpdateRef = useRef<boolean>(false);
+  const refreshedArtifactsRef = useRef<Set<string>>(new Set());
 
   // Reset artifacts and cache when conversation changes
   useEffect(() => {
     const resetState = () => {
       resetArtifacts();
       resetCurrentArtifactId();
+      resetArtifactsVisibility();
+      resetVisibleArtifacts();
       prevConversationIdRef.current = conversationId;
       lastRunMessageIdRef.current = null;
       lastContentRef.current = null;
       hasEnclosedArtifactRef.current = false;
       hasAutoSwitchedToCodeRef.current = false;
       pendingArtifactUpdateRef.current = false;
+      refreshedArtifactsRef.current.clear(); // Clear refresh tracking on conversation change
 
       // Clear the artifact cache as well (but keep database sync)
       // Don't clear cache completely on refresh - only on actual conversation changes
@@ -148,7 +202,7 @@ export default function useArtifacts() {
       storedConversationId != null &&
       conversationId !== null;
 
-    if (isConversationChange) {
+    if (isConversationChange && conversationId !== Constants.NEW_CONVO) {
       console.log('Conversation changed, saving current artifacts and loading new ones:', {
         from: storedConversationId,
         to: conversationId,
@@ -175,17 +229,29 @@ export default function useArtifacts() {
       console.log('Starting new conversation, resetting artifacts');
       resetState();
     } else {
-      console.log('Page refresh detected, loading artifacts for conversation:', conversationId);
+      console.log(
+        '🔄 [useArtifacts] STEP 3: Page refresh detected, loading artifacts for conversation:',
+        conversationId,
+      );
+
+      // CRITICAL: Only load artifacts AFTER cache is ready
+      // This ensures selection contexts are available when artifacts are merged
+      if (!cacheLoaded) {
+        console.log('⏸️ [useArtifacts] Waiting for cache to load before loading artifacts...');
+        return;
+      }
+
+      console.log('✅ [useArtifacts] Cache is ready - proceeding to load artifacts');
 
       // Load artifacts for current conversation if not already loaded
       if (!artifacts || Object.keys(artifacts).length === 0) {
         const storedArtifacts = loadArtifactsFromStorage(conversationId);
         if (storedArtifacts) {
-          console.log('📂 Restored artifacts from storage:', {
-            conversationId,
-            artifactCount: Object.keys(storedArtifacts).length,
-            artifactKeys: Object.keys(storedArtifacts),
-            artifactTitles: Object.values(storedArtifacts).map((a) => a?.title),
+          console.log('📦 [useArtifacts] Loaded artifacts from storage:', {
+            count: Object.keys(storedArtifacts).length,
+            updateCount: Object.values(storedArtifacts).filter((a) => a?.isUpdate).length,
+            baseCount: Object.values(storedArtifacts).filter((a) => !a?.isUpdate).length,
+            selectionCacheSize: artifactCache._selectionCache.size,
           });
           setArtifacts(storedArtifacts);
         } else {
@@ -203,20 +269,35 @@ export default function useArtifacts() {
       console.log('artifacts_visibility', 'Unmounting artifacts');
       // resetState();
     };
-  }, [conversationId, resetArtifacts, resetCurrentArtifactId, artifacts, setArtifacts]);
+  }, [
+    conversationId,
+    cacheLoaded, // CRITICAL: Wait for cache to load before loading artifacts
+    resetArtifacts,
+    resetCurrentArtifactId,
+    resetArtifactsVisibility,
+    resetVisibleArtifacts,
+    artifacts,
+    setArtifacts,
+  ]);
 
-  // Save artifacts to localStorage whenever they change
-  // useEffect(() => {
-  //   if (artifacts && conversationId) {
-  //     console.log('💾 Saving artifacts to storage:', {
-  //       conversationId,
-  //       artifactCount: Object.keys(artifacts).length,
-  //       artifactKeys: Object.keys(artifacts),
-  //       artifacts: artifacts,
-  //     });
-  //     saveArtifactsToStorage(artifacts, conversationId);
-  //   }
-  // }, [artifacts, conversationId]);
+  // CRITICAL: Save artifacts to localStorage whenever they change
+  // This ensures update artifacts are persisted and available on page refresh
+  useEffect(() => {
+    if (artifacts && conversationId && conversationId !== Constants.NEW_CONVO) {
+      console.log('💾 [useArtifacts] Saving artifacts to storage:', {
+        conversationId,
+        artifactCount: Object.keys(artifacts).length,
+        artifactKeys: Object.keys(artifacts),
+        updateArtifacts: Object.values(artifacts)
+          .filter((a) => a?.isUpdate)
+          .map((a) => a?.id),
+        baseArtifacts: Object.values(artifacts)
+          .filter((a) => !a?.isUpdate)
+          .map((a) => a?.id),
+      });
+      saveArtifactsToStorage(artifacts, conversationId);
+    }
+  }, [artifacts, conversationId]);
 
   // Set current artifact ID to the latest artifact ONLY if not already set,
   // or if the artifact list changes and the currentArtifactId is no longer present.
@@ -235,7 +316,11 @@ export default function useArtifacts() {
     if (!currentArtifactId) return;
     const current = artifacts?.[currentArtifactId];
     if (current && current.type === 'artifactupdate') {
-      setRefreshTrigger((prev) => prev + 1);
+      // Only trigger refresh once per artifact to prevent infinite loop
+      if (!refreshedArtifactsRef.current.has(currentArtifactId)) {
+        refreshedArtifactsRef.current.add(currentArtifactId);
+        setRefreshTrigger((prev) => prev + 1);
+      }
     }
   }, [currentArtifactId, artifacts, setRefreshTrigger]);
 
@@ -259,7 +344,6 @@ export default function useArtifacts() {
     if (latestMessageId == null) {
       return;
     }
-
     const latestArtifactId = orderedArtifactIds[orderedArtifactIds.length - 1];
     const latestArtifact = artifacts?.[latestArtifactId];
     if (latestArtifact?.content === lastContentRef.current && !justFinishedSubmitting) {
@@ -298,10 +382,14 @@ export default function useArtifacts() {
       hasEnclosedArtifactRef.current = true;
       pendingArtifactUpdateRef.current = true;
 
-      // Trigger a refresh to ensure the artifact updates
-      setTimeout(() => {
-        setRefreshTrigger((prev) => prev + 1);
-      }, 750);
+      // Trigger a refresh to ensure the artifact updates (only once per artifact)
+      const artifactIdToRefresh = latestArtifactId;
+      if (!refreshedArtifactsRef.current.has(artifactIdToRefresh)) {
+        refreshedArtifactsRef.current.add(artifactIdToRefresh);
+        setTimeout(() => {
+          setRefreshTrigger((prev) => prev + 1);
+        }, 750);
+      }
     } else if (!hasEnclosedArtifactRef.current && !hasAutoSwitchedToCodeRef.current) {
       // Check if current message contains artifact content
       const artifactStartContent = latestArtifact?.content?.slice(0, 50) ?? '';
@@ -370,14 +458,52 @@ export default function useArtifacts() {
       hasEnclosedArtifactRef.current = false;
       hasAutoSwitchedToCodeRef.current = false;
       pendingArtifactUpdateRef.current = false;
+      refreshedArtifactsRef.current.clear(); // Clear refresh tracking for new message
     }
   }, [latestMessageId]);
+
   const currentArtifact = currentArtifactId != null ? artifacts?.[currentArtifactId] : null;
-  // Use the unified artifact retrieval for the current artifact
-  const currentDisplayArtifact =
-    currentArtifactId != null
-      ? artifactCache.getDisplayArtifact(currentArtifactId, artifacts)
-      : null;
+
+  // CRITICAL: Use useMemo to ensure currentDisplayArtifact updates when artifacts or artifactId changes
+  // Without this, the UI won't refresh when artifact content is updated
+  const currentDisplayArtifact = useMemo(() => {
+    if (currentArtifactId == null || !artifacts) {
+      console.log('🔄 [useArtifacts] No artifact to display:', {
+        hasArtifactId: !!currentArtifactId,
+        hasArtifacts: !!artifacts,
+      });
+      return null;
+    }
+
+    // Log the current state BEFORE calling getDisplayArtifact
+    //const rawArtifact = artifacts[currentArtifactId];
+    // console.log('🔄 [useArtifacts] Computing currentDisplayArtifact:', {
+    //   artifactId: currentArtifactId,
+    //   rawArtifactExists: !!rawArtifact,
+    //   rawArtifactIsUpdate: rawArtifact?.isUpdate,
+    //   rawArtifactContentLength: rawArtifact?.content?.length,
+    //   rawArtifactContentPreview: rawArtifact?.content?.substring(0, 100),
+    //   allArtifactsCount: Object.keys(artifacts).length,
+    //   allArtifactIds: Object.keys(artifacts),
+    //   refreshTrigger: _refreshTrigger,
+    // });
+
+    const displayArtifact = artifactCache.getDisplayArtifact(currentArtifactId, artifacts);
+
+    // console.log('🔄 [useArtifacts] currentDisplayArtifact recomputed:', {
+    //   artifactId: currentArtifactId,
+    //   hasDisplayArtifact: !!displayArtifact,
+    //   contentLength: displayArtifact?.content?.length,
+    //   contentPreview: displayArtifact?.content?.substring(0, 100),
+    //   isMerged: displayArtifact?.isMerged,
+    //   isUpdate: displayArtifact?.isUpdate,
+    //   MATCHES_RAW: displayArtifact?.content === rawArtifact?.content,
+    // });
+
+    return displayArtifact;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentArtifactId, artifacts, _refreshTrigger]); // CRITICAL: _refreshTrigger is intentional to force refresh
+
   useEffect(() => {
     console.log(
       '[useArtifacts] currentArtifactId:',
@@ -392,15 +518,15 @@ export default function useArtifacts() {
   useEffect(() => {
     if (!latestMessageText) return;
 
+    console.log(
+      '✅✅✅ [useArtifacts] Message streaming complete - checking for updates',
+      latestMessageText,
+    );
+
     // Check for artifact update markers
     if (latestMessageText.includes('::artifactupdate')) {
       console.log('Detected ::artifactupdate marker in message', latestMessageText);
-      // console.log("currentArtifact ", currentArtifact?.content);
-      // if (currentArtifact) {
-      //   currentArtifact.content = latestMessageText;
-      //   currentArtifact.updatedContent = latestMessageText;
-      // }
-      if (currentArtifactId && !pendingArtifactUpdateRef.current) {
+      //if (currentArtifactId && !pendingArtifactUpdateRef.current) {
         console.log(`Checking for cached updates for artifact ${currentArtifactId}`, artifactCache);
         //if (artifactCache.isSelectionValid(currentArtifactId)) {
         console.log(`Found valid cached update for artifact ${currentArtifactId}`);
@@ -408,7 +534,7 @@ export default function useArtifacts() {
         // Trigger a refresh to apply the update
         setRefreshTrigger((prev) => prev + 1);
         pendingArtifactUpdateRef.current = true;
-      }
+      //}
       //}
     }
   }, [latestMessageText, currentArtifactId, setRefreshTrigger, currentArtifact]);
@@ -451,5 +577,6 @@ export default function useArtifacts() {
     refreshArtifact, // Add this new function
     artifactCache: artifactCache,
     setCurrentArtifactId,
+    cacheLoaded, // Export cache loading state
   };
 }

@@ -120,7 +120,7 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
           messageId,
           index: matchCount - 1,
           lastUpdateTime: Date.now(),
-          isUpdate: true,
+          isUpdate: false,
           ...attributes,
         };
 
