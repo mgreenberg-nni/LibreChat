@@ -100,14 +100,6 @@ export function Artifact({
   children: React.ReactNode | { props: { children: React.ReactNode } };
   node: unknown;
 }) {
-  // console.log('🎬 [Artifact Component] RAW INCOMING DATA AT COMPONENT ENTRY:', {
-  //   propsContent: props.content?.substring(0, 300),
-  //   propsContentLength: props.content?.length || 0,
-  //   propsChildren: typeof props.children,
-  //   nodeType: (node as any)?.type,
-  //   FULL_PROPS_CONTENT: props.content, // LOG ENTIRE props.content
-  // });
-
   // Check for directive info in multiple places
   const nodeTag = (node as any)?.tagName;
   const nodeType = (node as any)?.type;
@@ -126,13 +118,6 @@ export function Artifact({
   const conversationId =
     artifactsContext.conversationId || location.pathname.match(/\/c\/([^/]+)/)?.[1] || null;
 
-  // Mark a specific artifact as streaming (no-op - we rely on context.isSubmitting)
-  // const markArtifactStreaming = useCallback((_artifactKey: string) => {
-  //   // Do nothing - we rely on context.isSubmitting instead of timeouts
-  // }, []);
-
-  // Removed unused variable artifactIndex
-
   const [_artifacts, setArtifacts] = useRecoilState(artifactsState);
   const [artifact, setArtifact] = useState<Artifact | null>(null);
   const [_visibleArtifacts, _setVisibleArtifacts] = useRecoilState(store.visibleArtifacts);
@@ -147,12 +132,6 @@ export function Artifact({
   const lastIsSubmittingRef = useRef<boolean>(false);
   const pendingCacheUpdates = useRef<Map<string, { content: string; metadata: any }>>(new Map());
 
-  // REMOVED: Buffering approach was causing duplication and truncation
-  // Instead, we simply skip processing during streaming and let the natural
-  // re-render handle the complete content when streaming finishes
-
-  // CRITICAL: Flush pending database syncs on component unmount or page unload
-  // This ensures selection contexts are saved even if user refreshes during streaming
   useEffect(() => {
     const handleBeforeUnload = () => {
       console.log('⚠️ [Artifact] Page unloading, flushing pending database syncs...');
@@ -173,11 +152,11 @@ export function Artifact({
 
   let displayArtifact;
   useEffect(() => {
-    // CRITICAL FIX: Use isContextSubmitting from ArtifactsContext instead of local timeout
-    // This is a more reliable signal for when streaming actually completes
-    // Detect when streaming completes (isContextSubmitting goes from true to false)
+    // CRITICAL FIX: Use isSubmitting from ArtifactsContext instead of isStreaming
+    // because latestMessage.unfinished is never set in this codebase
+    // Detect when streaming completes (isSubmitting goes from true to false)
     const wasStreaming = lastIsSubmittingRef.current;
-    const isNowComplete = !artifactsContext.isSubmitting;
+    const isNowComplete = !artifactsContext.isSubmitting; // Changed from isStreaming to isSubmitting
 
     if (wasStreaming && isNowComplete) {
       console.log('✅✅✅ [Artifact] STREAMING COMPLETE (detected via context)', {
@@ -264,58 +243,58 @@ export function Artifact({
               (a) => a && !a.isUpdate && a.identifier === artifact.identifier,
             );
 
-            if (baseArtifact && baseArtifact.content) {
-              console.log('🔀 [Artifact] Applying FINAL merge after streaming complete:', {
-                updateArtifactId: artifactId,
-                baseArtifactId: baseArtifact.id,
-                currentContentLength: artifact.content?.length || 0,
-                baseLength: baseArtifact.content.length,
-                wasAlreadyMerged: artifact.isMerged,
-                CRITICAL: 'This is the definitive merge - streaming is complete',
-              });
+            // if (baseArtifact && baseArtifact.content) {
+            //   console.log('🔀 [Artifact] Applying FINAL merge after streaming complete:', {
+            //     updateArtifactId: artifactId,
+            //     baseArtifactId: baseArtifact.id,
+            //     currentContentLength: artifact.content?.length || 0,
+            //     baseLength: baseArtifact.content.length,
+            //     wasAlreadyMerged: artifact.isMerged,
+            //     CRITICAL: 'This is the definitive merge - streaming is complete',
+            //   });
 
-              // Apply the merge
-              const mergedContent = applyPartialUpdate(
-                baseArtifact.content,
-                artifact.content || '',
-                artifactId,
-                0,
-                updatedArtifacts,
-              );
+            //   // Apply the merge
+            //   // const mergedContent = applyPartialUpdate(
+            //   //   baseArtifact.content,
+            //   //   artifact.content || '',
+            //   //   artifactId,
+            //   //   0,
+            //   //   updatedArtifacts,
+            //   // );
 
-              if (mergedContent && mergedContent !== baseArtifact.content) {
-                console.log('✅✅✅ [Artifact] FINAL MERGE SUCCESSFUL:', {
-                  artifactId,
-                  currentContentLength: artifact.content?.length || 0,
-                  finalMergedLength: mergedContent.length,
-                  isFullDocument:
-                    mergedContent.includes('<!DOCTYPE') || mergedContent.includes('<html'),
-                  CRITICAL: 'Artifact now contains complete merged document',
-                });
+            //   if (mergedContent && mergedContent !== baseArtifact.content) {
+            //     console.log('✅✅✅ [Artifact] FINAL MERGE SUCCESSFUL:', {
+            //       artifactId,
+            //       currentContentLength: artifact.content?.length || 0,
+            //       finalMergedLength: mergedContent.length,
+            //       isFullDocument:
+            //         mergedContent.includes('<!DOCTYPE') || mergedContent.includes('<html'),
+            //       CRITICAL: 'Artifact now contains complete merged document',
+            //     });
 
-                updatedArtifacts[artifactId] = {
-                  ...artifact,
-                  content: mergedContent, // Replace with final merged content
-                  isMerged: true, // Mark as fully merged (streaming complete)
-                };
-                hasUpdates = true;
-              } else if (mergedContent === baseArtifact.content) {
-                console.warn(
-                  '⚠️ [Artifact] Merge returned unchanged base - no selection context?',
-                  {
-                    artifactId,
-                    baseLength: baseArtifact.content.length,
-                    snippetLength: artifact.content?.length || 0,
-                  },
-                );
-              }
-            } else {
-              console.warn('⚠️ [Artifact] No base artifact found for update:', {
-                updateArtifactId: artifactId,
-                identifier: artifact.identifier,
-                ISSUE: 'Cannot merge without base artifact',
-              });
-            }
+            //     updatedArtifacts[artifactId] = {
+            //       ...artifact,
+            //       content: mergedContent, // Replace with final merged content
+            //       isMerged: true, // Mark as fully merged (streaming complete)
+            //     };
+            //     hasUpdates = true;
+            //   } else if (mergedContent === baseArtifact.content) {
+            //     console.warn(
+            //       '⚠️ [Artifact] Merge returned unchanged base - no selection context?',
+            //       {
+            //         artifactId,
+            //         baseLength: baseArtifact.content.length,
+            //         snippetLength: artifact.content?.length || 0,
+            //       },
+            //     );
+            //   }
+            // } else {
+            //   console.warn('⚠️ [Artifact] No base artifact found for update:', {
+            //     updateArtifactId: artifactId,
+            //     identifier: artifact.identifier,
+            //     ISSUE: 'Cannot merge without base artifact',
+            //   });
+            // }
           });
 
           if (hasUpdates) {
@@ -374,8 +353,8 @@ export function Artifact({
     }
 
     // Track previous streaming state
-    lastIsSubmittingRef.current = artifactsContext.isSubmitting;
-  }, [artifactsContext.isSubmitting, conversationId, setArtifacts]);
+    lastIsSubmittingRef.current = artifactsContext.isSubmitting; // Changed from isStreaming
+  }, [artifactsContext.isSubmitting, conversationId, setArtifacts]); // Changed dependency from isStreaming to isSubmitting
 
   const updateArtifact = useCallback(() => {
     // 🔍 DEBUG: Log RAW incoming data BEFORE any processing
@@ -433,66 +412,62 @@ export function Artifact({
         console.log('✅ Using code from node.data.extractedCode:', {
           contentLength: content.length,
           contentPreview: content.substring(0, 200),
-          VALIDATION: {
-            hasGeorgia: content.includes('font-family: Georgia'),
-            hasPreviousColor: content.includes('color: #2c3e50'),
-          },
         });
       }
     }
 
-    if (!content) {
-      // Strategy 2: Extract from code block in children
-      function findCodeBlock(node: any): string | null {
-        if (!node) return null;
+    // if (!content) {
+    //   // Strategy 2: Extract from code block in children
+    //   function findCodeBlock(node: any): string | null {
+    //     if (!node) return null;
 
-        // Direct code node with value property (from markdown AST)
-        if (node.type === 'code' && typeof node.value === 'string') {
-          console.log('✅ Found code node with value');
-          return node.value;
-        }
+    //     // Direct code node with value property (from markdown AST)
+    //     if (node.type === 'code' && typeof node.value === 'string') {
+    //       console.log('✅ Found code node with value');
+    //       return node.value;
+    //     }
 
-        // React code element
-        if (node.props) {
-          const isCodeElement =
-            node.type === 'code' ||
-            (typeof node.props.className === 'string' &&
-              node.props.className.includes('language-'));
+    //     // React code element
+    //     if (node.props) {
+    //       const isCodeElement =
+    //         node.type === 'code' ||
+    //         (typeof node.props.className === 'string' &&
+    //           node.props.className.includes('language-'));
 
-          if (isCodeElement && typeof node.props.children === 'string') {
-            console.log('✅ Found React code element');
-            return node.props.children;
-          }
+    //       if (isCodeElement && typeof node.props.children === 'string') {
+    //         console.log('✅ Found React code element');
+    //         return node.props.children;
+    //       }
 
-          // Recursively search props.children
-          if (node.props.children) {
-            const found = findCodeBlock(node.props.children);
-            if (found) return found;
-          }
-        }
+    //       // Recursively search props.children
+    //       if (node.props.children) {
+    //         const found = findCodeBlock(node.props.children);
+    //         if (found) return found;
+    //       }
+    //     }
 
-        // Search array of children
-        if (Array.isArray(node)) {
-          for (const child of node) {
-            const found = findCodeBlock(child);
-            if (found) return found;
-          }
-        }
+    //     // Search array of children
+    //     if (Array.isArray(node)) {
+    //       for (const child of node) {
+    //         const found = findCodeBlock(child);
+    //         if (found) return found;
+    //       }
+    //     }
 
-        // Search children property
-        if (node.children) {
-          const found = findCodeBlock(node.children);
-          if (found) return found;
-        }
+    //     // Search children property
+    //     if (node.children) {
+    //       const found = findCodeBlock(node.children);
+    //       if (found) return found;
+    //     }
 
-        return null;
-      }
+    //     return null;
+    //   }
 
-      const codeContent = findCodeBlock(props.children);
-      if (codeContent) {
-        content = codeContent;
-        console.log('✅ Extracted from code block in children:', content.length, 'chars');
-      } else {
+    //   const codeContent = findCodeBlock(props.children);
+    //   if (codeContent) {
+    //     content = codeContent;
+    //     console.log('✅ Extracted from code block in children:', content.length, 'chars');
+    //   } else {
         // Last resort fallback
         content = extractContent(props.children);
         console.warn(
@@ -500,8 +475,8 @@ export function Artifact({
           content.length,
           'chars',
         );
-      }
-    }
+      //}
+    //}
 
     // Skip if still no content
     if (!content || content.trim() === '') {
@@ -653,10 +628,14 @@ export function Artifact({
         // CRITICAL FIX: Only perform merge when streaming is COMPLETE
         // During streaming, just accumulate the content in the update artifact
         // This prevents character-by-character merges that cause duplication
-        const _isStreaming = artifactsContext?.isSubmitting;
+        console.log('artifactComponent - isStreaming:', artifactsContext);
+        // CRITICAL: Use isSubmitting instead of isStreaming because latestMessage.unfinished is never set
+        const _isStreaming = artifactsContext?.isSubmitting; // Changed from isStreaming to isSubmitting
         let noMergeHappened = false;
+        const wasTruncated =
+          content.length > 0 && finalContent.length < baseContent.length + content.length;
 
-        if (_isStreaming) {
+        if (_isStreaming || wasTruncated) {
           // STREAMING: Just store the incoming snippet as-is, don't merge yet
           console.log('🌊 [Artifact Update] STREAMING - storing snippet without merge:', {
             incomingContentLength: content.length,
@@ -665,7 +644,8 @@ export function Artifact({
             CRITICAL: 'Merge will happen when streaming completes',
           });
 
-          // Store the snippet directly - no merge during streaming
+          // CRITICAL: During streaming, use raw content directly (no merge)
+          // Each streaming chunk contains the FULL content up to that point
           finalContent = content;
           noMergeHappened = true; // Flag that we haven't merged yet
         } else {
@@ -686,7 +666,7 @@ export function Artifact({
             baseContent, // Content from mostRecentArtifact (could be base or previous update)
             content, // NEW snippet from LLM (COMPLETE)
             updateArtifactKey, // Use UPDATE artifact key for selection lookup
-            0,
+            Object.keys(_artifacts || {}).length,
             _artifacts || undefined,
           );
         }
@@ -761,17 +741,17 @@ export function Artifact({
 
         // Get all selection entries from cache
         const allSelectionEntries = Array.from(artifactCache._selectionCache.entries());
-        console.log('📋 [Artifact] All cached selections:', {
-          totalEntries: allSelectionEntries.length,
-          entries: allSelectionEntries.map(([key, val]) => ({
-            key,
-            artifactId: val.artifactId,
-            messageId: val.artifactMessageId,
-            timestamp: val.timestamp,
-            startLine: val.startLine,
-            endLine: val.endLine,
-          })),
-        });
+        // console.log('📋 [Artifact] All cached selections:', {
+        //   totalEntries: allSelectionEntries.length,
+        //   entries: allSelectionEntries.map(([key, val]) => ({
+        //     key,
+        //     artifactId: val.artifactId,
+        //     messageId: val.artifactMessageId,
+        //     timestamp: val.timestamp,
+        //     startLine: val.startLine,
+        //     endLine: val.endLine,
+        //   })),
+        // });
 
         // Strategy 1: Try to find by messageId (this will work if selection was just made)
         const matchingByMessageId = allSelectionEntries
@@ -933,31 +913,31 @@ export function Artifact({
         // CRITICAL FIX: ALWAYS save MERGED content to state, even during streaming
         // This ensures the UI shows the complete merged result
         // The snippet is stored in updateArtifact.content for reference
-        console.log('🔍 Streaming state check:', {
-          isStreaming: artifactsContext.isSubmitting,
-          updateArtifactKey,
-          snippetLength: updateArtifact.content?.length || 0,
-          mergedLength: finalContent.length,
-          noMergeHappened,
-          WILL_SAVE: 'MERGED CONTENT (always)',
-        });
+        // console.log('🔍 Streaming state check:', {
+        //   isStreaming: artifactsContext.isStreaming,
+        //   updateArtifactKey,
+        //   snippetLength: updateArtifact.content?.length || 0,
+        //   mergedLength: finalContent.length,
+        //   noMergeHappened,
+        //   WILL_SAVE: 'MERGED CONTENT (always)',
+        // });
 
         // Create display artifact with MERGED content
         // CRITICAL: Only mark as merged if:
-        // 1. Streaming is complete (!isSubmitting), AND
+        // 1. Streaming is complete (!isStreaming), AND
         // 2. Merge actually happened (!noMergeHappened)
         // If merge didn't happen (no selection context), content is just a snippet
         const displayArtifact = {
           ...updateArtifact,
           content: finalContent, // ALWAYS use merged content for display
-          isMerged: !artifactsContext.isSubmitting && !noMergeHappened, // Only mark as merged if merge succeeded
+          isMerged: !artifactsContext.isSubmitting && !noMergeHappened, // Only mark as merged if merge succeeded (using isSubmitting)
         };
 
         setArtifacts((prevArtifacts) => {
           console.log('💾 [Artifact] Storing artifact with MERGED CONTENT:', updateArtifactKey, {
             snippetLength: updateArtifact.content?.length || 0,
             mergedLength: finalContent.length,
-            isStreaming: artifactsContext.isSubmitting,
+            isStreaming: artifactsContext.isSubmitting, // Changed to isSubmitting
             CRITICAL: 'This should trigger UI refresh immediately',
           });
           return {
@@ -1167,9 +1147,9 @@ export function Artifact({
     props.title,
     props.type,
     props.identifier,
-    artifactsContext.isSubmitting,
-    _artifacts,
+    artifactsContext,
     isArtifactUpdateNode,
+    _artifacts,
     location.pathname,
     setArtifacts,
     setCurrentArtifactId,
@@ -1256,25 +1236,25 @@ export function Artifact({
       // 1. Content is substantial (50+ chars, not corrupted), OR
       // 2. Artifact was just created (within 2 seconds)
       // This ensures NEW updates bypass cache, only PAGE REFRESH uses cache
-      if (hasSubstantialContent || isRecentlyCreated) {
-        console.log(
-          '✅ [Cache Reconstruction] Artifact is NEW UPDATE - SKIP cache reconstruction',
-          {
-            artifactId: loadedArtifact.id,
-            contentLength: loadedArtifact.content?.length || 0,
-            isCorrupted,
-            hasSubstantialContent,
-            isRecentlyCreated,
-            artifactAge: loadedArtifact.lastUpdateTime
-              ? Date.now() - loadedArtifact.lastUpdateTime
-              : 'unknown',
-            DECISION: 'Use state content directly, no cache reconstruction needed',
-          },
-        );
-        setArtifact(loadedArtifact);
-        lastReconstructedArtifactId.current = _currentArtifactId;
-        return;
-      }
+      // if (hasSubstantialContent || isRecentlyCreated) {
+      //   console.log(
+      //     '✅ [Cache Reconstruction] Artifact is NEW UPDATE - SKIP cache reconstruction',
+      //     {
+      //       artifactId: loadedArtifact.id,
+      //       contentLength: loadedArtifact.content?.length || 0,
+      //       isCorrupted,
+      //       hasSubstantialContent,
+      //       isRecentlyCreated,
+      //       artifactAge: loadedArtifact.lastUpdateTime
+      //         ? Date.now() - loadedArtifact.lastUpdateTime
+      //         : 'unknown',
+      //       DECISION: 'Use state content directly, no cache reconstruction needed',
+      //     },
+      //   );
+      //   setArtifact(loadedArtifact);
+      //   lastReconstructedArtifactId.current = _currentArtifactId;
+      //   return;
+      // }
 
       console.log(
         '🔄 [Cache Reconstruction] Artifact needs reconstruction - PAGE REFRESH detected',
@@ -1841,8 +1821,29 @@ export function Artifact({
   useEffect(() => {
     // Compose a unique key for the artifact update
     const updateKey = `${props.identifier}_${props.type}_${props.title}_${messageId}`;
-    let content = extractContent(props.children);
+    // CRITICAL FIX: Use extractedNodes FIRST (already contains full content from markdown plugin)
+    // This prevents processing incomplete/duplicate content during streaming
     const extracted = extractNodes(props.children);
+    let content = '';
+
+    // Prioritize extractedNodes (from markdown plugin) over extractContent
+    if (typeof extracted === 'string') {
+      content = extracted;
+    } else if (Array.isArray(extracted)) {
+      // Ensure all elements are strings before joining
+      if ((extracted as unknown[]).every((el) => typeof el === 'string')) {
+        content = (extracted as string[]).join('');
+      } else {
+        content = String(extracted);
+      }
+    } else if (extracted !== undefined && extracted !== null) {
+      content = String(extracted);
+    }
+
+    // Only fall back to extractContent if extractNodes didn't yield anything
+    if (!content) {
+      content = extractContent(props.children);
+    }
 
     console.log('🔍 [Artifact useEffect] Entry:', {
       isArtifactUpdateNode,
@@ -1851,26 +1852,12 @@ export function Artifact({
       propsTitle: props.title,
       messageId,
       hasPropsChildren: !!props.children,
-      contentFromExtractContent: content?.substring(0, 100),
-      extractedNodes: extracted,
+      extractedNodesType: typeof extracted,
+      extractedNodesPreview: typeof extracted === 'string' ? extracted.substring(0, 100) : 'N/A',
+      finalContentLength: content?.length,
+      usedExtractNodes: !!extracted,
+      usedExtractContent: !extracted && !!content,
     });
-
-    if (!content) {
-      if (typeof extracted === 'string') {
-        content = extracted;
-      } else if (Array.isArray(extracted)) {
-        // Ensure all elements are strings before joining
-        if ((extracted as unknown[]).every((el) => typeof el === 'string')) {
-          content = (extracted as string[]).join('');
-        } else {
-          content = String(extracted);
-        }
-      } else if (extracted !== undefined && extracted !== null) {
-        content = String(extracted);
-      } else {
-        content = '';
-      }
-    }
 
     // For artifact updates: Always update to merge continuously, even with empty content
     // For regular artifacts: Only update if there's actual content
@@ -1884,52 +1871,48 @@ export function Artifact({
     // 1. Streaming just completed (transition from true to false)
     // 2. Not streaming AND content is different from last processed
     // 3. Not streaming AND this is first time seeing this content
-    const isStreaming = artifactsContext.isSubmitting;
+    const isStreaming = artifactsContext.isSubmitting; // Changed from isStreaming to isSubmitting
     const wasStreaming = lastIsSubmittingRef.current;
     const streamingJustCompleted = wasStreaming && !isStreaming;
 
     const shouldUpdate =
       shouldProcess &&
       (isArtifactUpdateNode
-        ? // For updates: Process when:
-          // 1. Streaming just completed
+        ? // For updates: Process during streaming AND after streaming completes
+          // CRITICAL: Allow updates DURING streaming to create/update the artifact
+          // The merge logic inside updateArtifact() will handle streaming vs. non-streaming
           (streamingJustCompleted && hasContent) ||
-          // 2. Content changed while not streaming
+          // During streaming: Process if content changed
+          (isStreaming && lastContent.current !== content && hasContent) ||
+          // After streaming: Process if content changed
           (!isStreaming && lastContent.current !== content && hasContent) ||
-          // 3. First time seeing content (lastContent not set)
-          (!isStreaming && !lastContent.current && hasContent) ||
-          // 4. After page refresh - we have content but haven't processed this message yet
-          (!isStreaming && hasContent && lastProcessedMessageId.current !== messageId)
+          // First time seeing content (lastContent not set)
+          (!lastContent.current && hasContent) ||
+          // After page refresh - we have content but haven't processed this message yet
+          (hasContent && lastProcessedMessageId.current !== messageId)
         : // For regular artifacts: trigger on key/message change OR content change
           lastUpdateKey.current !== updateKey ||
           lastContent.current !== content ||
           lastProcessedMessageId.current !== messageId);
 
-    console.log('🔍 [Artifact useEffect] shouldUpdate calculation:', {
+    console.log('🔍🔍🔍 [shouldUpdate DEBUG]:', {
       shouldUpdate,
       shouldProcess,
-      hasContent,
       isArtifactUpdateNode,
       isStreaming,
-      isFullDoc,
-      contentLength: content?.length || 0,
-      contentPreview: content?.substring(0, 100),
-      lastContentLength: lastContent.current?.length || 0,
-      lastContentCurrent: lastContent.current?.substring(0, 100),
-      lastContentEqualsContent: lastContent.current === content,
-      lastProcessedMessageId: lastProcessedMessageId.current,
-      currentMessageId: messageId,
-      messageIdsDifferent: lastProcessedMessageId.current !== messageId,
       streamingJustCompleted,
-      wasStreaming,
-      condition1: streamingJustCompleted && hasContent,
-      condition2: !isStreaming && lastContent.current !== content && hasContent,
-      condition3: !isStreaming && !lastContent.current && hasContent,
-      condition4: !isStreaming && hasContent && lastProcessedMessageId.current !== messageId,
-      condition: isArtifactUpdateNode
-        ? 'UPDATE: streamingJustCompleted OR content changed OR first time OR page refresh'
-        : 'BASE: key/content/messageId changed',
-      FULL_INCOMING_CONTENT: content, // Log ENTIRE incoming content
+      hasContent,
+      lastContentEqualsContent: lastContent.current === content,
+      lastContentLength: lastContent.current?.length || 0,
+      contentLength: content?.length || 0,
+      lastProcessedMessageIdEqualsMessageId: lastProcessedMessageId.current === messageId,
+      conditions: {
+        streamingCompleted: streamingJustCompleted && hasContent,
+        duringStreamingContentChanged: isStreaming && lastContent.current !== content && hasContent,
+        afterStreamingContentChanged: !isStreaming && lastContent.current !== content && hasContent,
+        firstTime: !lastContent.current && hasContent,
+        afterRefresh: hasContent && lastProcessedMessageId.current !== messageId,
+      },
     });
 
     if (shouldUpdate) {
@@ -1976,7 +1959,7 @@ export function Artifact({
     setCurrentArtifactId,
     isArtifactUpdateNode,
     artifact?.id,
-    artifactsContext.isSubmitting,
+    artifactsContext.isSubmitting, // Changed from isStreaming to isSubmitting
   ]);
 
   // --- Set merged artifact state after merge (in effect, not render) ---

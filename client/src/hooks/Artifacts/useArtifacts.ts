@@ -42,7 +42,7 @@ export default function useArtifacts() {
   // Get conversationId from context with URL fallback
   const conversationId =
     artifactsContext.conversationId || location.pathname.match(/\/c\/([^/]+)/)?.[1] || null;
-  const { isSubmitting, latestMessageId, latestMessageText } = artifactsContext;
+  const { isSubmitting, latestMessageId, latestMessageText } = useArtifactsContext();
 
   const [artifacts, setArtifacts] = useRecoilState(store.artifactsState);
   const resetArtifacts = useResetRecoilState(store.artifactsState);
@@ -524,19 +524,19 @@ export default function useArtifacts() {
     );
 
     // Check for artifact update markers
-    if (latestMessageText.includes('::artifactupdate')) {
-      console.log('Detected ::artifactupdate marker in message', latestMessageText);
-      //if (currentArtifactId && !pendingArtifactUpdateRef.current) {
-        console.log(`Checking for cached updates for artifact ${currentArtifactId}`, artifactCache);
-        //if (artifactCache.isSelectionValid(currentArtifactId)) {
-        console.log(`Found valid cached update for artifact ${currentArtifactId}`);
+    // if (latestMessageText.includes('::artifactupdate')) {
+    //   console.log('Detected ::artifactupdate marker in message', latestMessageText);
+    //   if (currentArtifactId && !pendingArtifactUpdateRef.current) {
+    //     console.log(`Checking for cached updates for artifact ${currentArtifactId}`, artifactCache);
+    //     if (artifactCache.isSelectionValid(currentArtifactId)) {
+    //         console.log(`Found valid cached update for artifact ${currentArtifactId}`);
 
-        // Trigger a refresh to apply the update
-        setRefreshTrigger((prev) => prev + 1);
-        pendingArtifactUpdateRef.current = true;
-      //}
-      //}
-    }
+    //         // Trigger a refresh to apply the update
+    //         setRefreshTrigger((prev) => prev + 1);
+    //         pendingArtifactUpdateRef.current = true;
+    //       }
+    //   }
+    //}
   }, [latestMessageText, currentArtifactId, setRefreshTrigger, currentArtifact]);
 
   const currentIndex = orderedArtifactIds.indexOf(currentArtifactId ?? '');
@@ -550,13 +550,13 @@ export default function useArtifacts() {
     setCurrentArtifactId(orderedArtifactIds[newIndex]);
   };
 
-  const isMermaid = useMemo(() => {
-    if (currentArtifact?.type == null) {
-      return false;
-    }
-    const key = getKey(currentArtifact.type, currentArtifact.language);
-    return key.includes('mermaid');
-  }, [currentArtifact?.type, currentArtifact?.language]);
+  // const isMermaid = useMemo(() => {
+  //   if (currentArtifact?.type == null) {
+  //     return false;
+  //   }
+  //   const key = getKey(currentArtifact.type, currentArtifact.language);
+  //   return key.includes('mermaid');
+  // }, [currentArtifact?.type, currentArtifact?.language]);
 
   //Add function to force refresh an artifact
   const refreshArtifact = useCallback(

@@ -393,18 +393,18 @@ export const artifactCache = {
     // CRITICAL: Prevent overwriting full merged content with smaller snippet/delta
     // Only save if the new content is LONGER than existing content
     // This prevents snippets from overwriting full merged documents
-    if (existing && existing.content && existing.content.length > content.length) {
-      console.warn('⚠️ [setContent] SKIPPING save - new content is SMALLER than existing:', {
-        artifactId,
-        existingLength: existing.content.length,
-        newLength: content.length,
-        difference: existing.content.length - content.length,
-        existingPreview: existing.content.substring(0, 100),
-        newPreview: content.substring(0, 100),
-        REASON: 'Preventing snippet from overwriting full merged content',
-      });
-      return; // Don't overwrite full content with smaller snippet
-    }
+    // if (existing && existing.content && existing.content.length > content.length) {
+    //   console.warn('⚠️ [setContent] SKIPPING save - new content is SMALLER than existing:', {
+    //     artifactId,
+    //     existingLength: existing.content.length,
+    //     newLength: content.length,
+    //     difference: existing.content.length - content.length,
+    //     existingPreview: existing.content.substring(0, 100),
+    //     newPreview: content.substring(0, 100),
+    //     REASON: 'Preventing snippet from overwriting full merged content',
+    //   });
+    //   return; // Don't overwrite full content with smaller snippet
+    // }
 
     // CRITICAL: For update artifacts, check if there's already a similar update with the same index
     // This prevents duplicate update0, update1, etc. from being created when messageId changes

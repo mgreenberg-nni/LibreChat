@@ -48,153 +48,153 @@ export type selectionContext = {
 
 const CodeEditor = memo(
   ({
-  fileKey,
-  readOnly,
-  artifact,
-  editorRef,
-  onSelectionSubmit,
-  conversationId,
-}: {
-  fileKey: string;
-  readOnly?: boolean;
-  artifact: Artifact;
-  editorRef: React.MutableRefObject<CodeEditorRef>;
-  onSelectionSubmit?: (message: any) => void;
-  conversationId?: string;
-}) => {
-  const { sandpack } = useSandpack();
-  const [currentUpdate, setCurrentUpdate] = useState<string | null>(null);
-  const { isMutating, setIsMutating } = useMutationState();
-  const { setCurrentCode } = useCodeState();
-  const [showSelectionTooltip, setShowSelectionTooltip] = useState(false);
-  const [currentSelection, setCurrentSelection] = useState<string>('');
-  const [tooltipPosition, setTooltipPosition] = useState({ top: 0, left: 0 });
-  const [customPromptOpen, setCustomPromptOpen] = useState(false);
-  const [customPrompt, setCustomPrompt] = useState<string>('');
-  const editorContainerRef = useRef<HTMLDivElement>(null);
-  const tooltipRef = useRef<HTMLDivElement>(null);
-  const localize = useLocalize();
-  const [_lastEditSource, _setLastEditSource] = useState<'external' | 'undo' | 'redo' | null>(null);
-  const [isLocallyEdited, setIsLocallyEdited] = useState(false);
-  const allArtifacts = useRecoilValue(artifactsState);
+    fileKey,
+    readOnly,
+    artifact,
+    editorRef,
+    onSelectionSubmit,
+    conversationId,
+  }: {
+    fileKey: string;
+    readOnly?: boolean;
+    artifact: Artifact;
+    editorRef: React.MutableRefObject<CodeEditorRef>;
+    onSelectionSubmit?: (message: any) => void;
+    conversationId?: string;
+  }) => {
+    const { sandpack } = useSandpack();
+    const [currentUpdate, setCurrentUpdate] = useState<string | null>(null);
+    const { isMutating, setIsMutating } = useMutationState();
+    const { setCurrentCode } = useCodeState();
+    const [showSelectionTooltip, setShowSelectionTooltip] = useState(false);
+    const [currentSelection, setCurrentSelection] = useState<string>('');
+    const [tooltipPosition, setTooltipPosition] = useState({ top: 0, left: 0 });
+    const [customPromptOpen, setCustomPromptOpen] = useState(false);
+    const [customPrompt, setCustomPrompt] = useState<string>('');
+    const editorContainerRef = useRef<HTMLDivElement>(null);
+    const tooltipRef = useRef<HTMLDivElement>(null);
+    const localize = useLocalize();
+    const [_lastEditSource, _setLastEditSource] = useState<'external' | 'undo' | 'redo' | null>(null);
+    const [isLocallyEdited, setIsLocallyEdited] = useState(false);
+    const allArtifacts = useRecoilValue(artifactsState);
 
-  // Local ref to track current selection info
-  const selectionInfoRef = useRef<{
-    text: string;
-    startLine: number;
-    endLine: number;
-    startColumn: number;
-    endColumn: number;
-  } | null>(null);
+    // Local ref to track current selection info
+    const selectionInfoRef = useRef<{
+      text: string;
+      startLine: number;
+      endLine: number;
+      startColumn: number;
+      endColumn: number;
+    } | null>(null);
 
-  const [selectionInfo, setSelectionInfo] = useState<{
-    text: string;
-    startLine: number;
-    endLine: number;
-    startColumn: number;
-    endColumn: number;
-  } | null>(null);
+    const [selectionInfo, setSelectionInfo] = useState<{
+      text: string;
+      startLine: number;
+      endLine: number;
+      startColumn: number;
+      endColumn: number;
+    } | null>(null);
 
-  const customPromptInputRef = useRef<HTMLTextAreaElement>(null);
+    const customPromptInputRef = useRef<HTMLTextAreaElement>(null);
 
-  useEffect(() => {
-    if (customPromptOpen && customPromptInputRef.current) {
-      customPromptInputRef.current.focus();
-    }
-  }, [customPromptOpen]);
-
-  const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      if (customPrompt.trim()) {
-        handleCustomPromptSubmit();
+    useEffect(() => {
+      if (customPromptOpen && customPromptInputRef.current) {
+        customPromptInputRef.current.focus();
       }
-    }
-  };
+    }, [customPromptOpen]);
 
-  const editArtifact = useEditArtifact({
-    onMutate: (vars) => {
-      setIsMutating(true);
-      setCurrentUpdate(vars.updated);
-    },
-    onSuccess: () => {
-      setIsMutating(false);
-      setCurrentUpdate(null);
-    },
-    onError: () => {
-      setIsMutating(false);
-    },
-  });
+    const handleKeyDown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        if (customPrompt.trim()) {
+          handleCustomPromptSubmit();
+        }
+      }
+    };
 
-  /**
-     * Create stable debounced mutation that doesn't depend on changing callbacks
-     * Use refs to always access the latest values without recreating the debounce
-     */
-    const artifactRef = useRef(artifact);
-    const isMutatingRef = useRef(isMutating);
-    const currentUpdateRef = useRef(currentUpdate);
-    const editArtifactRef = useRef(editArtifact);
-    const setCurrentCodeRef = useRef(setCurrentCode);
+    const editArtifact = useEditArtifact({
+      onMutate: (vars) => {
+        setIsMutating(true);
+        setCurrentUpdate(vars.updated);
+      },
+      onSuccess: () => {
+        setIsMutating(false);
+        setCurrentUpdate(null);
+      },
+      onError: () => {
+        setIsMutating(false);
+      },
+    });
 
-  // Get prompt templates based on artifact type
-  const getPromptTemplates = useCallback(() => {
-    const isCode = /code|py|js|ts|jsx|tsx|java|c|cpp|cs|html|rb|go|rs|php/i.test(
-      artifact.type || '',
+    /**
+       * Create stable debounced mutation that doesn't depend on changing callbacks
+       * Use refs to always access the latest values without recreating the debounce
+       */
+      const artifactRef = useRef(artifact);
+      const isMutatingRef = useRef(isMutating);
+      const currentUpdateRef = useRef(currentUpdate);
+      const editArtifactRef = useRef(editArtifact);
+      const setCurrentCodeRef = useRef(setCurrentCode);
+
+    // Get prompt templates based on artifact type
+    const getPromptTemplates = useCallback(() => {
+      const isCode = /code|py|js|ts|jsx|tsx|java|c|cpp|cs|html|rb|go|rs|php/i.test(
+        artifact.type || '',
+      );
+
+      const commonPrompts = [
+        { label: '🔍 Explain this', value: 'Please explain this code section:' },
+        { label: '🐞 Find issues', value: 'Are there any bugs or issues in this code?' },
+        { label: '⚡ Optimize', value: 'How could this code be optimized?' },
+        {
+          label: '✏️ Update section',
+          value: 'Please update this code section to improve it:',
+          isUpdate: true,
+        },
+      ];
+
+      if (!isCode) {
+        // Add text-specific prompts
+        commonPrompts.push({ label: 'Summarize', value: 'Please summarize this text:' });
+      }
+
+      return commonPrompts;
+    }, [artifact.type]);
+
+    // ...inside CodeEditor component, before return...
+
+    // Undo/Redo stack for code editor content
+    const [_codeUndoStack, _setCodeUndoStack] = useState<string[]>([]);
+    const [_codeRedoStack, _setCodeRedoStack] = useState<string[]>([]);
+
+    // Note: handleEditorChange is not currently used but kept for potential future use
+    // Sandpack's file changes are now tracked via the useEffect below
+    const _handleEditorChange = useCallback(
+      (code: string) => {
+        // Only push to undo stack if the code actually changed
+        _setCodeUndoStack((prev) =>
+          prev.length === 0 || prev[prev.length - 1] !== code ? [...prev, code] : prev,
+        );
+        _setCodeRedoStack([]); // Clear redo stack on new input
+        setCurrentCode(code);
+        sandpack.updateFile('/' + fileKey, code);
+        setIsLocallyEdited(true);
+        // setLastEditSource('user'); // Commented out - 'user' is not a valid value
+
+        // Clear the selection cache when user manually edits the artifact
+        // This prevents stale cached selections from being used in subsequent updates
+        if (artifact?.id) {
+          console.log(
+            '🧹 [ArtifactCodeEditor] Clearing selection cache due to manual edit:',
+            artifact.id,
+          );
+          artifactCache.clearSelection(artifact.id.toLowerCase());
+        }
+      },
+      [setCurrentCode, sandpack, fileKey, artifact?.id],
     );
 
-    const commonPrompts = [
-      { label: '🔍 Explain this', value: 'Please explain this code section:' },
-      { label: '🐞 Find issues', value: 'Are there any bugs or issues in this code?' },
-      { label: '⚡ Optimize', value: 'How could this code be optimized?' },
-      {
-        label: '✏️ Update section',
-        value: 'Please update this code section to improve it:',
-        isUpdate: true,
-      },
-    ];
-
-    if (!isCode) {
-      // Add text-specific prompts
-      commonPrompts.push({ label: 'Summarize', value: 'Please summarize this text:' });
-    }
-
-    return commonPrompts;
-  }, [artifact.type]);
-
-  // ...inside CodeEditor component, before return...
-
-  // Undo/Redo stack for code editor content
-  const [_codeUndoStack, _setCodeUndoStack] = useState<string[]>([]);
-  const [_codeRedoStack, _setCodeRedoStack] = useState<string[]>([]);
-
-  // Note: handleEditorChange is not currently used but kept for potential future use
-  // Sandpack's file changes are now tracked via the useEffect below
-  const _handleEditorChange = useCallback(
-    (code: string) => {
-      // Only push to undo stack if the code actually changed
-      _setCodeUndoStack((prev) =>
-        prev.length === 0 || prev[prev.length - 1] !== code ? [...prev, code] : prev,
-      );
-      _setCodeRedoStack([]); // Clear redo stack on new input
-      setCurrentCode(code);
-      sandpack.updateFile('/' + fileKey, code);
-      setIsLocallyEdited(true);
-      // setLastEditSource('user'); // Commented out - 'user' is not a valid value
-
-      // Clear the selection cache when user manually edits the artifact
-      // This prevents stale cached selections from being used in subsequent updates
-      if (artifact?.id) {
-        console.log(
-          '🧹 [ArtifactCodeEditor] Clearing selection cache due to manual edit:',
-          artifact.id,
-        );
-        artifactCache.clearSelection(artifact.id.toLowerCase());
-      }
-    },
-    [setCurrentCode, sandpack, fileKey, artifact?.id],
-  );
-
-  useEffect(() => {
+    useEffect(() => {
       artifactRef.current = artifact;
     }, [artifact]);
 
@@ -825,8 +825,9 @@ ${currentSelection}
         </div>
       )}
     </div>
-  );
-};
+    );
+  },
+);
 
 export const ArtifactCodeEditor = function ({
   files,

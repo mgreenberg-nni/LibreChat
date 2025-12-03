@@ -5,12 +5,22 @@ import type { SandpackPreviewRef } from '@codesandbox/sandpack-react/unstyled';
 import type { CodeEditorRef } from '@codesandbox/sandpack-react';
 import type { Artifact } from '~/common';
 import { useCodeState } from '~/Providers/EditorContext';
-import { useArtifactsContext } from '~/Providers';
+import { useArtifactsContext, useChatContext } from '~/Providers';
 import useArtifactProps from '~/hooks/Artifacts/useArtifactProps';
 import { useAutoScroll } from '~/hooks/Artifacts/useAutoScroll';
 import { ArtifactCodeEditor } from './ArtifactCodeEditor';
 import { useGetStartupConfig } from '~/data-provider';
-import { ArtifactPreview } from './ArtifactPreview'
+import { ArtifactPreview } from './ArtifactPreview';
+import { cn } from '~/utils';
+import { useRecoilState } from 'recoil';
+import { useSubmitMessage } from '~/hooks';
+import { artifactsState } from '~/store/artifacts';
+import { artifactCache } from './ArtifactCache';
+import {
+  applyAllPartialUpdates,
+  applyPartialUpdate,
+  ensureArtifactCacheHydrated,
+} from '~/hooks/Artifacts/useArtifactUtlis';
 
 export default function ArtifactTabs({
   artifact,
@@ -80,13 +90,19 @@ export default function ArtifactTabs({
       streamingCompleteTrigger, // Used to force re-merge when streaming completes
     });
 
-    // CRITICAL: During streaming, skip the merge but still return the stateArtifact
-    // which should already have merged content from Artifact.tsx
-    // if (isMessageStreaming) {
-    //   console.log('🌊 [mergedArtifact] Streaming in progress, using stateArtifact (already merged by Artifact.tsx)');
-    //   // Don't cache during streaming - let it update naturally
-    //   return stateArtifact;
-    // }
+    // CRITICAL: During streaming, skip ALL merge logic and return stateArtifact directly
+    // Each streaming chunk contains the FULL content up to that point (not a diff)
+    // Merging during streaming causes duplication/stacking
+    if (isMessageStreaming || isSubmitting) {
+      console.log('🌊 [mergedArtifact] STREAMING IN PROGRESS - returning raw stateArtifact WITHOUT merge', {
+        artifactId: stateArtifact?.id,
+        isMessageStreaming,
+        isSubmitting,
+        contentLength: stateArtifact?.content?.length,
+      });
+      // Return raw artifact content during streaming - no merge, no cache
+      return stateArtifact;
+    }
 
     // CRITICAL: Only recompute if artifact ID actually changed
     // Use cache if same artifact and we have a previous result
@@ -174,14 +190,14 @@ export default function ArtifactTabs({
           : (stateArtifact.content ?? originalArtifact.content ?? '');
         // } else {
         //   console.log('⚡ [Update Mode] Using applyPartialUpdate for single update');
-        //   mergedContent = applyPartialUpdate(
+        // const mergedContent = applyPartialUpdate(
         //     originalArtifact.content ?? '',
         //     stateArtifact.content ?? '',
         //     stateArtifact.id,
         //     Object.keys(_artifacts).length,
         //     _artifacts,
         //   );
-        // }
+        //}
 
         console.log('✅ [mergedArtifact] applyAllPartialUpdates returned:', {
           mergedContentLength: mergedContent?.length,
@@ -465,10 +481,16 @@ export default function ArtifactTabs({
   // CRITICAL: On page refresh, displayArtifact has the freshly computed merged content
   // from getDisplayArtifact(), which should take priority over stale mergedArtifact
   // Use displayArtifact if it has isMerged=true (indicating fresh merge from getDisplayArtifact)
-  const content =
-    displayArtifact?.isMerged && displayArtifact?.content
-      ? displayArtifact.content
-      : (mergedArtifact?.content ?? displayArtifact?.content ?? '');
+  // HOWEVER: During streaming and normal operation, use mergedArtifact.content directly
+  const content = mergedArtifact?.content ?? displayArtifact?.content ?? '';
+
+  console.log('🎨 [ArtifactTabs] Content source selection:', {
+    mergedArtifactContent: mergedArtifact?.content?.length || 0,
+    displayArtifactContent: displayArtifact?.content?.length || 0,
+    finalContentLength: content?.length || 0,
+    usingMergedArtifact: content === mergedArtifact?.content,
+    usingDisplayArtifact: content === displayArtifact?.content,
+  });
 
   const props = useArtifactProps({ artifact: displayArtifact });
   const files = { ...props.files };

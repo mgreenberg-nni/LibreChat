@@ -242,10 +242,6 @@ export function applyPartialUpdate(
   let cachedSelection = artifactCache.getSelection(artifactId);
   console.log('artifactCache for selection', cachedSelection);
   const cachedSelectiontest = artifactCache._loadFromDatabase(artifactId);
-  console.log(
-    '🔍 [applyPartialUpdate] Strategy 1: Trying cached selection for artifact:',
-    artifactId,
-  );
   console.log('📍 [applyPartialUpdate] Strategy 1 result (exact ID match):', {
     artifactId,
     found: !!cachedSelection,
@@ -260,7 +256,6 @@ export function applyPartialUpdate(
 
   // Strategy 1.5: If this is an update artifact and no selection found, try the base identifier
   if (!cachedSelection && isUpdateArtifact && baseIdentifier) {
-    console.log('🔍 [applyPartialUpdate] Strategy 1.5: Trying base identifier:', baseIdentifier);
     cachedSelection = artifactCache.getSelection(baseIdentifier);
     console.log('📍 [applyPartialUpdate] Strategy 1.5 result (base identifier):', {
       baseIdentifier,
@@ -505,66 +500,66 @@ export function applyPartialUpdate(
   // STRATEGY 5: TEXT-BASED MATCHING FALLBACK
   // If we have a selection with originalText but invalid/missing coordinates,
   // try to FIND the originalText in the content and compute new coordinates
-  if (
-    cachedSelection &&
-    cachedSelection.originalText &&
-    (typeof cachedSelection.startLine !== 'number' ||
-      typeof cachedSelection.endLine !== 'number' ||
-      typeof cachedSelection.startColumn !== 'number' ||
-      typeof cachedSelection.endColumn !== 'number')
-  ) {
-    console.log('🔍 [Strategy 5] TEXT-BASED MATCHING - Searching for originalText:', {
-      originalTextLength: cachedSelection.originalText.length,
-      originalTextPreview: cachedSelection.originalText.substring(0, 100),
-      contentLength: originalContent.length,
-    });
+  // if (
+  //   cachedSelection &&
+  //   cachedSelection.originalText &&
+  //   (typeof cachedSelection.startLine !== 'number' ||
+  //     typeof cachedSelection.endLine !== 'number' ||
+  //     typeof cachedSelection.startColumn !== 'number' ||
+  //     typeof cachedSelection.endColumn !== 'number')
+  // ) {
+  //   console.log('🔍 [Strategy 5] TEXT-BASED MATCHING - Searching for originalText:', {
+  //     originalTextLength: cachedSelection.originalText.length,
+  //     originalTextPreview: cachedSelection.originalText.substring(0, 100),
+  //     contentLength: originalContent.length,
+  //   });
 
-    const lines = originalContent.split('\n');
-    const searchText = cachedSelection.originalText;
+  //   const lines = originalContent.split('\n');
+  //   const searchText = cachedSelection.originalText;
 
-    // Try to find the text in the content
-    let found = false;
-    for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
-      const line = lines[lineIdx];
-      const columnIdx = line.indexOf(searchText);
+  //   // Try to find the text in the content
+  //   let found = false;
+  //   for (let lineIdx = 0; lineIdx < lines.length; lineIdx++) {
+  //     const line = lines[lineIdx];
+  //     const columnIdx = line.indexOf(searchText);
 
-      if (columnIdx !== -1) {
-        // Found it! Compute the coordinates
-        const textLines = searchText.split('\n');
-        const newStartLine = lineIdx;
-        const newEndLine = lineIdx + textLines.length - 1;
-        const newStartColumn = columnIdx;
-        const newEndColumn =
-          textLines.length === 1
-            ? columnIdx + searchText.length
-            : textLines[textLines.length - 1].length;
+  //     if (columnIdx !== -1) {
+  //       // Found it! Compute the coordinates
+  //       const textLines = searchText.split('\n');
+  //       const newStartLine = lineIdx;
+  //       const newEndLine = lineIdx + textLines.length - 1;
+  //       const newStartColumn = columnIdx;
+  //       const newEndColumn =
+  //         textLines.length === 1
+  //           ? columnIdx + searchText.length
+  //           : textLines[textLines.length - 1].length;
 
-        console.log('✅ [Strategy 5] FOUND originalText! Computed new coordinates:', {
-          newStartLine,
-          newEndLine,
-          newStartColumn,
-          newEndColumn,
-          foundInLine: lineIdx,
-        });
+  //       console.log('✅ [Strategy 5] FOUND originalText! Computed new coordinates:', {
+  //         newStartLine,
+  //         newEndLine,
+  //         newStartColumn,
+  //         newEndColumn,
+  //         foundInLine: lineIdx,
+  //       });
 
-        // Update the cached selection with new coordinates
-        cachedSelection = {
-          ...cachedSelection,
-          startLine: newStartLine,
-          endLine: newEndLine,
-          startColumn: newStartColumn,
-          endColumn: newEndColumn,
-        };
+  //       // Update the cached selection with new coordinates
+  //       cachedSelection = {
+  //         ...cachedSelection,
+  //         startLine: newStartLine,
+  //         endLine: newEndLine,
+  //         startColumn: newStartColumn,
+  //         endColumn: newEndColumn,
+  //       };
 
-        found = true;
-        break;
-      }
-    }
+  //       found = true;
+  //       break;
+  //     }
+  //   }
 
-    if (!found) {
-      console.warn('⚠️ [Strategy 5] Could not find originalText in content - trying fallback');
-    }
-  }
+  //   if (!found) {
+  //     console.warn('⚠️ [Strategy 5] Could not find originalText in content - trying fallback');
+  //   }
+  // }
 
   // If no valid selection context, treat as FULL REPLACEMENT for update artifacts
   // This is safe for chained updates where we don't have line/column info
@@ -704,7 +699,8 @@ export function applyPartialUpdate(
         ...lines.slice(startLine + 1),
       ];
       console.log('Result lines:', newLines);
-      return newLines.join('\n');
+      const result = newLines.join('\n');
+      return result.replace(/\n$/, ''); // Strip only the last newline
     }
 
     lines[startLine] = before + updateContent + after;

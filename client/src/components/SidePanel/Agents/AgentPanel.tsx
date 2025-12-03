@@ -372,7 +372,7 @@ export default function AgentPanel() {
   });
 
   const create = useCreateAgentMutation({
-    onSuccess: (data) => {
+    onSuccess: async (data) => {
       console.log('Created agent:', data);
       setCurrentAgentId(data.id);
       showToast({
@@ -403,7 +403,7 @@ export default function AgentPanel() {
   });
 
   const onSubmit = useCallback(
-    (data: AgentForm) => {
+    async (data: AgentForm) => {
       console.log("on submit agen panel", data);
       const tools = data.tools ?? [];
       const mcp_prompts = data.mcp_prompts ?? [];

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import debounce from 'lodash/debounce';
 import { useLocation } from 'react-router-dom';
-import { useRecoilState, useSetRecoilState } from 'recoil';
+import { useRecoilState, useSetRecoilState, useResetRecoilState } from 'recoil';
 import type { Artifact } from '~/common';
 import FilePreview from '~/components/Chat/Input/Files/FilePreview';
 import { cn, getFileType, logger, isArtifactRoute } from '~/utils';
@@ -16,6 +16,7 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
   const [currentArtifactId, setCurrentArtifactId] = useRecoilState(store.currentArtifactId);
   const isSelected = artifact?.id === currentArtifactId;
   const [visibleArtifacts, setVisibleArtifacts] = useRecoilState(store.visibleArtifacts);
+  const resetCurrentArtifactId = useResetRecoilState(store.currentArtifactId);
 
   // Get current conversation ID from URL
   const currentConversationId = location.pathname.match(/\/c\/([^/]+)/)?.[1] || null;
@@ -135,7 +136,6 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
               );
             }
           }
-
 
           setTimeout(() => {
             setCurrentArtifactId(artifact.id);

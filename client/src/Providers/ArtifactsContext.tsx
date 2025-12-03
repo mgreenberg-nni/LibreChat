@@ -9,6 +9,7 @@ import store from '~/store';
 
 export interface ArtifactsContextValue {
   isSubmitting: boolean;
+  isStreaming: boolean;
   latestMessageId: string | null;
   latestMessageText: string;
   conversationId: string | null;
@@ -26,86 +27,6 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
 
   const [_artifact, setArtifacts] = useRecoilState(artifactsState);
   const [_artifacts, setVisibleArtifacts] = useRecoilState(store.visibleArtifacts);
-
-  useEffect(() => {
-    console.log('🔄 [ArtifactsProvider] Checking for artifacts in conversation');
-
-    // Check all messages in the conversation for artifacts, not just the latest
-    if (conversation?.messages && Array.isArray(conversation.messages)) {
-      const allArtifactsFromConversation: any[] = [];
-
-      conversation.messages.forEach((message: any) => {
-        if (message?.text) {
-          const messageArtifacts = extractAllArtifactsFromMessage(message.text, message.messageId);
-          allArtifactsFromConversation.push(...messageArtifacts);
-        }
-      });
-
-      if (allArtifactsFromConversation.length > 0) {
-        // Group artifacts by base identifier, but keep BOTH original and updated versions
-        const artifactsByIdentifier = new Map();
-
-        allArtifactsFromConversation.forEach((artifact) => {
-          const baseIdentifier =
-            artifact.identifier?.replace(/-updated-\d+$/, '') || artifact.identifier;
-          if (!artifactsByIdentifier.has(baseIdentifier)) {
-            artifactsByIdentifier.set(baseIdentifier, []);
-          }
-          artifactsByIdentifier.get(baseIdentifier).push(artifact);
-        });
-
-        // Keep BOTH original and updated artifacts for each base identifier
-        const preservedArtifacts: any[] = [];
-        artifactsByIdentifier.forEach((artifacts) => {
-          // Sort by update time
-          const sortedArtifacts = artifacts.sort((a: any, b: any) => {
-            const timeA = a.lastUpdateTime || 0;
-            const timeB = b.lastUpdateTime || 0;
-            return timeA - timeB; // Oldest first
-          });
-
-          // Keep ALL artifacts - both original and updated versions
-          preservedArtifacts.push(...sortedArtifacts);
-        });
-
-        const artifactMap = Object.fromEntries(preservedArtifacts.map((a) => [a.id, a]));
-        console.log('💾 [ArtifactsProvider] Keeping both original and updated artifacts:', {
-          total: allArtifactsFromConversation.length,
-          preserved: preservedArtifacts.length,
-          artifacts: preservedArtifacts.map((a) => ({
-            id: a.identifier,
-            title: a.title,
-            isOriginal: !!a.isUpdate,
-            isUpdated: a.isUpdate,
-          })),
-        });
-        setArtifacts(artifactMap);
-        setVisibleArtifacts(artifactMap);
-      }
-    }
-    // Also check the latest message as a fallback
-    else if (latestMessage?.text) {
-      console.log('📝 [ArtifactsProvider] Fallback: checking latest message only');
-      const allArtifacts = extractAllArtifactsFromMessage(
-        latestMessage.text,
-        latestMessage.messageId,
-      );
-      if (allArtifacts.length > 0) {
-        const artifactMap = Object.fromEntries(allArtifacts.map((a) => [a.id, a]));
-        setArtifacts((prev) => ({ ...prev, ...artifactMap }));
-        setVisibleArtifacts((prev) => ({ ...prev, ...artifactMap }));
-      }
-    }
-  }, [
-    conversation?.messages,
-    latestMessage?.text,
-    latestMessage?.messageId,
-    setArtifacts,
-    setVisibleArtifacts,
-  ]);
-
-  // const [_artifact, setArtifacts] = useRecoilState(artifactsState);
-  // const [_artifacts, setVisibleArtifacts] = useRecoilState(store.visibleArtifacts);
 
   useEffect(() => {
     console.log('🔄 [ArtifactsProvider] Checking for artifacts in conversation');
@@ -185,6 +106,7 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
     conversation?.messages,
     latestMessage?.text,
     latestMessage?.messageId,
+    latestMessage?.unfinished,
     setArtifacts,
     setVisibleArtifacts,
   ]);
@@ -197,15 +119,29 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
     } as TMessage);
   }, [latestMessage?.messageId, latestMessage?.text, latestMessage?.content]);
 
-  const defaultContextValue = useMemo<ArtifactsContextValue>(
-    () => ({
+  const defaultContextValue = useMemo<ArtifactsContextValue>(() => {
+    const isStreamingValue = latestMessage?.unfinished === true;
+    console.log('🔍 [ArtifactsContext] Computing isStreaming:', {
+      latestMessageId: latestMessage?.messageId,
+      unfinished: latestMessage?.unfinished,
+      unfinishedType: typeof latestMessage?.unfinished,
+      isStreamingValue,
       isSubmitting,
+    });
+    return {
+      isSubmitting,
+      isStreaming: isStreamingValue,
       latestMessageText: chatLatestMessageText,
       latestMessageId: latestMessage?.messageId ?? null,
       conversationId: conversation?.conversationId ?? null,
-    }),
-    [isSubmitting, chatLatestMessageText, latestMessage?.messageId, conversation?.conversationId],
-  );
+    };
+  }, [
+    isSubmitting,
+    latestMessage?.unfinished,
+    chatLatestMessageText,
+    latestMessage?.messageId,
+    conversation?.conversationId,
+  ]);
 
   /** Context value only created when relevant values change */
   const contextValue = useMemo<ArtifactsContextValue>(
@@ -224,6 +160,7 @@ export function useArtifactsContext() {
     console.warn('⚠️ useArtifactsContext called without ArtifactsProvider - using defaults');
     return {
       isSubmitting: false,
+      isStreaming: false,
       latestMessageId: null,
       latestMessageText: '',
       conversationId: null,
