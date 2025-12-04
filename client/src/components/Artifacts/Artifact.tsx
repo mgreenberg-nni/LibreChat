@@ -416,67 +416,13 @@ export function Artifact({
       }
     }
 
-    // if (!content) {
-    //   // Strategy 2: Extract from code block in children
-    //   function findCodeBlock(node: any): string | null {
-    //     if (!node) return null;
-
-    //     // Direct code node with value property (from markdown AST)
-    //     if (node.type === 'code' && typeof node.value === 'string') {
-    //       console.log('✅ Found code node with value');
-    //       return node.value;
-    //     }
-
-    //     // React code element
-    //     if (node.props) {
-    //       const isCodeElement =
-    //         node.type === 'code' ||
-    //         (typeof node.props.className === 'string' &&
-    //           node.props.className.includes('language-'));
-
-    //       if (isCodeElement && typeof node.props.children === 'string') {
-    //         console.log('✅ Found React code element');
-    //         return node.props.children;
-    //       }
-
-    //       // Recursively search props.children
-    //       if (node.props.children) {
-    //         const found = findCodeBlock(node.props.children);
-    //         if (found) return found;
-    //       }
-    //     }
-
-    //     // Search array of children
-    //     if (Array.isArray(node)) {
-    //       for (const child of node) {
-    //         const found = findCodeBlock(child);
-    //         if (found) return found;
-    //       }
-    //     }
-
-    //     // Search children property
-    //     if (node.children) {
-    //       const found = findCodeBlock(node.children);
-    //       if (found) return found;
-    //     }
-
-    //     return null;
-    //   }
-
-    //   const codeContent = findCodeBlock(props.children);
-    //   if (codeContent) {
-    //     content = codeContent;
-    //     console.log('✅ Extracted from code block in children:', content.length, 'chars');
-    //   } else {
-        // Last resort fallback
-        content = extractContent(props.children);
-        console.warn(
-          '⚠️ No code block found, using extractContent (may cause duplication):',
-          content.length,
-          'chars',
-        );
-      //}
-    //}
+    // Last resort fallback
+    content = extractContent(props.children);
+    console.warn(
+      '⚠️ No code block found, using extractContent (may cause duplication):',
+      content.length,
+      'chars',
+    );
 
     // Skip if still no content
     if (!content || content.trim() === '') {
@@ -528,8 +474,12 @@ export function Artifact({
       identifier,
       isArtifactUpdateNode,
       shouldUpdate,
+      identifierIsDefault: identifier === defaultIdentifier,
+      defaultIdentifier,
       REASON: isArtifactUpdateNode
-        ? 'Explicit <artifactupdate> tag'
+        ? identifier === defaultIdentifier
+          ? 'artifactupdate tag BUT identifier is default - WILL NOT UPDATE'
+          : 'Explicit <artifactupdate> tag with valid identifier'
         : 'Regular <artifact> tag - will REPLACE content, not merge',
     });
 
@@ -1056,6 +1006,18 @@ export function Artifact({
     }
     console.log('🔍 Proceeding with regular artifact creation for identifier:', identifier);
 
+    // CRITICAL: Double-check that this is NOT an update node
+    // If it is, there's a bug in the shouldUpdate logic and we must not proceed
+    if (isArtifactUpdateNode) {
+      console.error('🚨🚨🚨 [CRITICAL BUG] artifactupdate node reached regular artifact path!', {
+        isArtifactUpdateNode,
+        identifier,
+        shouldUpdateWas: shouldUpdate,
+        REFUSING_TO_CREATE_WITH_MESSAGEID: true,
+      });
+      return; // Abort - this should never happen
+    }
+
     // Generate the artifact key
     const artifactKey = `${identifier}_${type}_${title}_${messageId}`
       .replace(/\s+/g, '_')
@@ -1256,48 +1218,48 @@ export function Artifact({
       //   return;
       // }
 
-      console.log(
-        '🔄 [Cache Reconstruction] Artifact needs reconstruction - PAGE REFRESH detected',
-        {
-          artifactId: loadedArtifact.id,
-          hasContent: !!loadedArtifact.content,
-          contentLength: loadedArtifact.content?.length || 0,
-          isCorrupted,
-          hasSubstantialContent,
-          REASON: 'Content missing, too short, or corrupted - likely page refresh',
-        },
-      );
+      // console.log(
+      //   '🔄 [Cache Reconstruction] Artifact needs reconstruction - PAGE REFRESH detected',
+      //   {
+      //     artifactId: loadedArtifact.id,
+      //     hasContent: !!loadedArtifact.content,
+      //     contentLength: loadedArtifact.content?.length || 0,
+      //     isCorrupted,
+      //     hasSubstantialContent,
+      //     REASON: 'Content missing, too short, or corrupted - likely page refresh',
+      //   },
+      // );
 
       // ========== STEP 1: ALWAYS CHECK CACHE FIRST (FASTEST PATH) ==========
       // CRITICAL: Check if content is being loaded from cache BEFORE any other checks
       const cachedContent = artifactCache.getContent(loadedArtifact.id);
-      console.log('🔍 [Cache Reconstruction] ========== CACHE CHECK (STEP 1) ==========', {
-        artifactId: loadedArtifact.id,
-        hasCachedContent: !!cachedContent,
-        cachedContentLength: cachedContent?.content?.length || 0,
-        cachedContentPreview: cachedContent?.content || 'NO CACHED CONTENT',
-        cacheTimestamp: cachedContent?.timestamp,
-        cacheSource: cachedContent?.source,
-        loadedHasContent: !!loadedArtifact.content,
-        loadedContentLength: loadedArtifact.content?.length || 0,
-        WILL_USE_CACHE: !!(
-          cachedContent &&
-          cachedContent.content &&
-          cachedContent.content.trim() !== ''
-        ),
-      });
+      // console.log('🔍 [Cache Reconstruction] ========== CACHE CHECK (STEP 1) ==========', {
+      //   artifactId: loadedArtifact.id,
+      //   hasCachedContent: !!cachedContent,
+      //   cachedContentLength: cachedContent?.content?.length || 0,
+      //   cachedContentPreview: cachedContent?.content || 'NO CACHED CONTENT',
+      //   cacheTimestamp: cachedContent?.timestamp,
+      //   cacheSource: cachedContent?.source,
+      //   loadedHasContent: !!loadedArtifact.content,
+      //   loadedContentLength: loadedArtifact.content?.length || 0,
+      //   WILL_USE_CACHE: !!(
+      //     cachedContent &&
+      //     cachedContent.content &&
+      //     cachedContent.content.trim() !== ''
+      //   ),
+      // });
 
       // CRITICAL: If we have cached merged content, use it directly (skip reconstruction)
       if (cachedContent && cachedContent.content && cachedContent.content.trim() !== '') {
-        console.log(
-          '🎯✅✅✅ [Cache Reconstruction] CACHE HIT! Using cached content directly - NO MERGE NEEDED!',
-          {
-            artifactId: loadedArtifact.id,
-            cachedContentLength: cachedContent.content.length,
-            cacheAge: Date.now() - (cachedContent.timestamp || 0),
-            PERFORMANCE: '⚡ FASTEST PATH - Direct cache use',
-          },
-        );
+        // console.log(
+        //   '🎯✅✅✅ [Cache Reconstruction] CACHE HIT! Using cached content directly - NO MERGE NEEDED!',
+        //   {
+        //     artifactId: loadedArtifact.id,
+        //     cachedContentLength: cachedContent.content.length,
+        //     cacheAge: Date.now() - (cachedContent.timestamp || 0),
+        //     PERFORMANCE: '⚡ FASTEST PATH - Direct cache use',
+        //   },
+        // );
         const cachedArtifact = {
           ...loadedArtifact,
           content: cachedContent.content,
@@ -1845,32 +1807,25 @@ export function Artifact({
       content = extractContent(props.children);
     }
 
-    console.log('🔍 [Artifact useEffect] Entry:', {
-      isArtifactUpdateNode,
-      propsIdentifier: props.identifier,
-      propsType: props.type,
-      propsTitle: props.title,
-      messageId,
-      hasPropsChildren: !!props.children,
-      extractedNodesType: typeof extracted,
-      extractedNodesPreview: typeof extracted === 'string' ? extracted.substring(0, 100) : 'N/A',
-      finalContentLength: content?.length,
-      usedExtractNodes: !!extracted,
-      usedExtractContent: !extracted && !!content,
-    });
+    // console.log('🔍 [Artifact useEffect] Entry:', {
+    //   isArtifactUpdateNode,
+    //   propsIdentifier: props.identifier,
+    //   propsType: props.type,
+    //   propsTitle: props.title,
+    //   messageId,
+    //   hasPropsChildren: !!props.children,
+    //   extractedNodesType: typeof extracted,
+    //   extractedNodesPreview: typeof extracted === 'string' ? extracted.substring(0, 100) : 'N/A',
+    //   finalContentLength: content?.length,
+    //   usedExtractNodes: !!extracted,
+    //   usedExtractContent: !extracted && !!content,
+    // });
 
     // For artifact updates: Always update to merge continuously, even with empty content
     // For regular artifacts: Only update if there's actual content
     const hasContent = content && content.trim() !== '';
     const shouldProcess = isArtifactUpdateNode || hasContent;
 
-    // Check if incoming content is a full document (should always be processed, not deduplicated)
-    const isFullDoc = /<!DOCTYPE|<html|<head>|<body>/i.test(content);
-
-    // CRITICAL: Process artifact updates when:
-    // 1. Streaming just completed (transition from true to false)
-    // 2. Not streaming AND content is different from last processed
-    // 3. Not streaming AND this is first time seeing this content
     const isStreaming = artifactsContext.isSubmitting; // Changed from isStreaming to isSubmitting
     const wasStreaming = lastIsSubmittingRef.current;
     const streamingJustCompleted = wasStreaming && !isStreaming;
@@ -1879,8 +1834,6 @@ export function Artifact({
       shouldProcess &&
       (isArtifactUpdateNode
         ? // For updates: Process during streaming AND after streaming completes
-          // CRITICAL: Allow updates DURING streaming to create/update the artifact
-          // The merge logic inside updateArtifact() will handle streaming vs. non-streaming
           (streamingJustCompleted && hasContent) ||
           // During streaming: Process if content changed
           (isStreaming && lastContent.current !== content && hasContent) ||
@@ -1895,25 +1848,25 @@ export function Artifact({
           lastContent.current !== content ||
           lastProcessedMessageId.current !== messageId);
 
-    console.log('🔍🔍🔍 [shouldUpdate DEBUG]:', {
-      shouldUpdate,
-      shouldProcess,
-      isArtifactUpdateNode,
-      isStreaming,
-      streamingJustCompleted,
-      hasContent,
-      lastContentEqualsContent: lastContent.current === content,
-      lastContentLength: lastContent.current?.length || 0,
-      contentLength: content?.length || 0,
-      lastProcessedMessageIdEqualsMessageId: lastProcessedMessageId.current === messageId,
-      conditions: {
-        streamingCompleted: streamingJustCompleted && hasContent,
-        duringStreamingContentChanged: isStreaming && lastContent.current !== content && hasContent,
-        afterStreamingContentChanged: !isStreaming && lastContent.current !== content && hasContent,
-        firstTime: !lastContent.current && hasContent,
-        afterRefresh: hasContent && lastProcessedMessageId.current !== messageId,
-      },
-    });
+    // console.log('🔍🔍🔍 [shouldUpdate DEBUG]:', {
+    //   shouldUpdate,
+    //   shouldProcess,
+    //   isArtifactUpdateNode,
+    //   isStreaming,
+    //   streamingJustCompleted,
+    //   hasContent,
+    //   lastContentEqualsContent: lastContent.current === content,
+    //   lastContentLength: lastContent.current?.length || 0,
+    //   contentLength: content?.length || 0,
+    //   lastProcessedMessageIdEqualsMessageId: lastProcessedMessageId.current === messageId,
+    //   conditions: {
+    //     streamingCompleted: streamingJustCompleted && hasContent,
+    //     duringStreamingContentChanged: isStreaming && lastContent.current !== content && hasContent,
+    //     afterStreamingContentChanged: !isStreaming && lastContent.current !== content && hasContent,
+    //     firstTime: !lastContent.current && hasContent,
+    //     afterRefresh: hasContent && lastProcessedMessageId.current !== messageId,
+    //   },
+    // });
 
     if (shouldUpdate) {
       lastUpdateKey.current = updateKey;
@@ -1935,17 +1888,6 @@ export function Artifact({
     } else if (!_currentArtifactId && hasContent) {
       // If no artifact is selected (e.g. on refresh), select this one (but only if it has content)
       setCurrentArtifactId(artifact?.id ?? null);
-    } else {
-      console.log(
-        'skipping updateArtifact - shouldUpdate:',
-        shouldUpdate,
-        'shouldProcess:',
-        shouldProcess,
-        'hasContent:',
-        hasContent,
-        'isUpdate:',
-        isArtifactUpdateNode,
-      );
     }
   }, [
     props.identifier,

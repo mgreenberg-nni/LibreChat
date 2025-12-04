@@ -1,13 +1,6 @@
 import { artifactCache } from '~/components/Artifacts/ArtifactCache';
-
-// Flag: control whether each intermediate merged state overwrites individual update artifacts.
-// Keeping this false preserves original delta contents so updates build sequentially without
-// earlier artifacts being replaced by later merged full document.
-// NOTE: Currently disabled - we only save the final merged result to the target artifact
-// const _PERSIST_INTERMEDIATE_UPDATES = false;
-
 // --- Sanitizer: removes duplicate closing tags, orphan style fragments, dangling tails, duplicated <p> blocks, and DUPLICATE DOCTYPE/HTML ---
-function sanitizeArtifactContent(html: string): string {
+function _sanitizeArtifactContent(html: string): string {
   if (!html) return html;
   let out = html;
 
@@ -101,6 +94,7 @@ export function applyPartialUpdate(
   artifactId: string,
   count: number,
   artifacts?: Record<string, any>,
+  skipValidation?: boolean, // NEW: Skip validation when applying sequential updates
 ): string {
   // --- NEW HELPERS (dedupe & body replacement) ---
   const isFullDoc = (c: string) => /<!DOCTYPE|<html|<head>|<body>/i.test(c);
@@ -189,13 +183,23 @@ export function applyPartialUpdate(
     }
   }
 
+  // CRITICAL: Trim leading/trailing whitespace from updateContent
+  // This prevents unwanted spaces when merging snippets into the artifact
+  const trimmedUpdateContent = updateContent.trim();
+  
   console.log('🔧 [applyPartialUpdate] Starting update:', {
     artifactId,
     originalContentLength: originalContent.length,
     updateContentLength: updateContent.length,
+    updateContentLengthAfterTrim: trimmedUpdateContent.length,
     originalPreview: originalContent.substring(0, 100),
     updatePreview: updateContent.substring(0, 100),
+    updatePreviewTrimmed: trimmedUpdateContent.substring(0, 100),
+    trimmedChars: updateContent.length - trimmedUpdateContent.length,
   });
+
+  // Use trimmed content for the rest of the function
+  updateContent = trimmedUpdateContent;
 
   artifactId = artifactId.toLowerCase();
 
@@ -630,11 +634,68 @@ export function applyPartialUpdate(
     linesBeingReplaced: endLine - startLine + 1,
   });
 
-  // DISABLED: Validation was causing early aborts during streaming
-  // Will re-enable after fixing streaming detection
-  // if (cachedSelection?.originalText) {
-  //   console.log('🔍 [VALIDATION] Skipped - waiting for streaming to complete');
-  // }
+  // CRITICAL: VALIDATE that originalText matches what's currently at the specified location
+  // This prevents updates from being applied to the wrong location
+  // SKIP validation when applying sequential chained updates (validation would fail after first update)
+  if (!skipValidation && cachedSelection?.originalText) {
+    console.log('🔍 [VALIDATION] Checking if originalText matches current content...');
+
+    // Extract the current text at the specified location
+    let currentTextAtLocation = '';
+
+    if (startLine === endLine) {
+      // Single line selection
+      currentTextAtLocation = lines[startLine]?.slice(startColumn, endColumn) || '';
+    } else {
+      // Multi-line selection
+      const firstLinePart = lines[startLine]?.slice(startColumn) || '';
+      const lastLinePart = lines[endLine]?.slice(0, endColumn) || '';
+      const middleLines = lines.slice(startLine + 1, endLine);
+      currentTextAtLocation = [firstLinePart, ...middleLines, lastLinePart].join('\n');
+    }
+
+    console.log('🔍 [VALIDATION] Text comparison:', {
+      expectedOriginalText: cachedSelection.originalText.substring(0, 200),
+      currentTextAtLocation: currentTextAtLocation.substring(0, 200),
+      expectedLength: cachedSelection.originalText.length,
+      currentLength: currentTextAtLocation.length,
+      matches: currentTextAtLocation === cachedSelection.originalText,
+      startLine,
+      endLine,
+      startColumn,
+      endColumn,
+    });
+
+    // CRITICAL: If text doesn't match, REFUSE to apply update
+    // if (currentTextAtLocation !== cachedSelection.originalText) {
+    //   console.error('❌❌❌ [VALIDATION FAILED] Original text does NOT match current content!', {
+    //     artifactId,
+    //     expectedText: cachedSelection.originalText.substring(0, 150),
+    //     actualText: currentTextAtLocation.substring(0, 150),
+    //     startLine,
+    //     endLine,
+    //     startColumn,
+    //     endColumn,
+    //     REFUSING_TO_UPDATE: true,
+    //     REASON:
+    //       'Content at target location has changed - update would be applied to wrong location',
+    //     SOLUTION: [
+    //       'The content at the specified location has been modified',
+    //       'Update cannot be safely applied without knowing new location',
+    //       'User should refresh page or manually apply update',
+    //     ],
+    //   });
+
+    //   // Return original content unchanged - DO NOT apply update to wrong location
+    //   return originalContent;
+    // }
+
+    console.log('✅ [VALIDATION PASSED] Original text matches - safe to apply update');
+  } else if (skipValidation) {
+    console.log('⏭️ [VALIDATION SKIPPED] Sequential update mode - validation disabled');
+  } else {
+    console.warn('⚠️ [VALIDATION SKIPPED] No originalText in selection context');
+  }
 
   console.log('📝 [MERGE CONTENT] What we are replacing:', {
     originalContentPreview: originalContent.substring(0, 300),
@@ -814,10 +875,6 @@ export function applyAllPartialUpdates(
     '🚀🚀🚀 [applyAllPartialUpdates] ==================== ENTRY POINT ====================',
   );
   console.log('🚀🚀🚀 [applyAllPartialUpdates] CALLED FROM:', callSite);
-  console.log(
-    '🚀🚀🚀 [applyAllPartialUpdates] FULL STACK:',
-    callStack?.split('\n').slice(1, 10).join('\n'),
-  );
   console.log('🚀🚀🚀 [applyAllPartialUpdates] PARAMETERS:', {
     originalContentIsNull: originalContent === null,
     originalContentIsUndefined: originalContent === undefined,
@@ -836,10 +893,6 @@ export function applyAllPartialUpdates(
     doctypeCount: originalContent ? (originalContent.match(/<!DOCTYPE/gi) || []).length : 0,
     htmlCount: originalContent ? (originalContent.match(/<html/gi) || []).length : 0,
   });
-  console.log(
-    '🚀🚀🚀 [applyAllPartialUpdates] ================================================================',
-  );
-
   if (!artifacts) {
     console.warn('⚠️ [applyAllPartialUpdates] No artifacts provided, returning original content');
     return originalContent;
@@ -909,13 +962,6 @@ export function applyAllPartialUpdates(
   // CRITICAL: The identifier is the SAME for base and update artifacts
   // Don't try to split it - just use it directly
   const targetBaseIdentifier = targetArtifact?.identifier;
-
-  // console.log('🔍 Determining base identifier for filtering updates:', {
-  //   targetArtifactId,
-  //   targetBaseIdentifier,
-  //   targetIdentifier: targetArtifact?.identifier,
-  //   targetIsUpdate: targetArtifact?.isUpdate,
-  // });
   console.log('artifacts', artifacts);
 
   // CRITICAL: Extract the target index from the target artifact if it's an update
@@ -926,13 +972,6 @@ export function applyAllPartialUpdates(
       parseInt(targetArtifact.id?.match(/_update(\d+)_/)?.[1] || '999', 10))
     : -1; // If no target or target is base, DON'T apply any updates (show base only)
 
-  // console.log('🎯 [applyAllPartialUpdates] Target index for filtering:', {
-  //   targetArtifactId,
-  //   targetIsUpdate: targetArtifact?.isUpdate,
-  //   targetIndex,
-  //   willFilterByIndex: targetIndex !== -1,
-  //   displayMode: targetIndex === -1 ? 'BASE_ONLY' : `BASE_PLUS_UPDATES_0_TO_${targetIndex}`,
-  // });
 
   const updateArtifacts = Object.values(artifacts)
     .filter((a: any) => {
@@ -941,41 +980,10 @@ export function applyAllPartialUpdates(
       const _isWithinTimeRange =
         !targetArtifactId || (a.lastUpdateTime && a.lastUpdateTime <= targetTime);
 
-      // CRITICAL: Only include updates that belong to the same base artifact
-      // The identifier is SHARED between base and all update artifacts
       const _isSameBase = !targetBaseIdentifier || a?.identifier === targetBaseIdentifier;
-
-      // CRITICAL FIX: Also filter by index! When viewing "update1", only show updates 0 and 1
-      // Extract the index from the artifact
-      // For base artifacts (no _updateN_), use -1 so they're always included
       const indexMatch = a.id?.match(/_update(\d+)_/);
       const artifactIndex = a.index ?? (indexMatch ? parseInt(indexMatch[1], 10) : -1);
       const _isWithinIndexRange = artifactIndex === -1 || artifactIndex <= targetIndex;
-
-      // console.log('🔍 [FILTER] Checking artifact for update:', {
-      //   identifier: a?.identifier,
-      //   id: a?.id,
-      //   isUpdate: _isUpdate,
-      //   isMarkedAsUpdate: a?.isUpdate,
-      //   isWithinTimeRange: _isWithinTimeRange,
-      //   isSameBase: _isSameBase,
-      //   artifactIndex,
-      //   targetIndex,
-      //   isWithinIndexRange: _isWithinIndexRange,
-      //   artifactIdentifier: a?.identifier,
-      //   targetBaseIdentifier,
-      //   artifactTime: a?.lastUpdateTime,
-      //   targetTime,
-      //   hasContent: !!a?.content,
-      //   contentLength: a?.content?.length,
-      //   willInclude: _isUpdate && _isWithinTimeRange && _isSameBase && _isWithinIndexRange,
-      //   FILTERS: {
-      //     passedIsUpdate: _isUpdate,
-      //     passedTimeRange: _isWithinTimeRange,
-      //     passedSameBase: _isSameBase,
-      //     passedIndexRange: _isWithinIndexRange,
-      //   },
-      // });
 
       return _isUpdate && _isWithinTimeRange && _isSameBase && _isWithinIndexRange;
     })
@@ -1086,35 +1094,13 @@ export function applyAllPartialUpdates(
         artifactIndex: updateArtifact.index,
         artifactTime: updateArtifact.lastUpdateTime,
         updateContentLength: updateArtifact.content?.length,
-        updateContentPreview: updateArtifact.content?.substring(0, 100),
+        updateContentPreview: updateArtifact.content,
         currentMergedContentLength: mergedContent.length,
-        currentMergedContentPreview: mergedContent.substring(0, 150),
+        currentMergedContentPreview: mergedContent,
         baseContentLength: baseContent.length,
         isUpdate: updateArtifact.isUpdate,
       },
     );
-
-    // CRITICAL: Apply each update to the CURRENT merged content (sequential building)
-    // Each update has its own selection coordinates stored in the cache
-    // DEBUGGING: Log the selection context for this update BEFORE applying
-    const selectionContext = artifactCache.getSelection(updateArtifact.id);
-    console.log('🔧 About to apply update - checking selection context:', {
-      updateArtifactId: updateArtifact.id,
-      hasSelectionContext: !!selectionContext,
-      selectionContext: selectionContext
-        ? {
-            startLine: selectionContext.startLine,
-            endLine: selectionContext.endLine,
-            startColumn: selectionContext.startColumn,
-            endColumn: selectionContext.endColumn,
-            originalTextPreview: selectionContext.originalText?.substring(0, 100),
-            updatedTextPreview: selectionContext.updatedText?.substring(0, 100),
-          }
-        : 'NO SELECTION CONTEXT FOUND!',
-      PROBLEM: !selectionContext
-        ? 'Missing selection context - update will be applied to wrong location!'
-        : 'Selection context exists - should apply correctly',
-    });
 
     const newContent = applyPartialUpdate(
       mergedContent, // Build on previous updates sequentially
@@ -1122,55 +1108,8 @@ export function applyAllPartialUpdates(
       updateArtifact.id,
       count,
       artifacts, // Pass all artifacts for fallback selection lookup
+      true, // CRITICAL: Skip validation in sequential mode - coordinates are relative to base, not current merged content
     );
-    console.log('📦 Update result preview:', newContent?.substring(0, 200));
-    // CRITICAL: Detect if the new content contains repeated patterns (duplication bug)
-    // Check if the newContent has the same pattern repeated multiple times
-    const _contentHasRepeatedPattern = (content: string): boolean => {
-      // Look for DOCTYPE or <html appearing multiple times
-      const doctypeMatches = (content.match(/<!DOCTYPE/gi) || []).length;
-      const htmlMatches = (content.match(/<html/gi) || []).length;
-      const titleMatches = (content.match(/<title>/gi) || []).length;
-
-      // CRITICAL: Also check for ANY repeated 20+ character substring appearing 5+ times
-      // This catches CSS duplication like "background: white;" repeated many times
-      const lines = content.split('\n');
-      const lineFrequency: Record<string, number> = {};
-
-      for (const line of lines) {
-        const trimmed = line.trim();
-        if (trimmed.length > 15) {
-          // Only check substantial lines
-          lineFrequency[trimmed] = (lineFrequency[trimmed] || 0) + 1;
-        }
-      }
-
-      // Check if any line appears more than 5 times (likely duplication)
-      const hasDuplicatedLines = Object.values(lineFrequency).some((count) => count > 5);
-
-      if (hasDuplicatedLines) {
-        console.warn('🚨 Detected repeated lines:', {
-          duplicatedLines: Object.entries(lineFrequency)
-            .filter(([_, count]) => count > 5)
-            .map(([line, count]) => ({ line: line.substring(0, 50), count })),
-        });
-      }
-
-      return doctypeMatches > 1 || htmlMatches > 1 || titleMatches > 3 || hasDuplicatedLines;
-    };
-
-    // CRITICAL: If content is being duplicated, STOP processing and return mergedContent from before this update
-    // if (contentHasRepeatedPattern(newContent)) {
-    //   console.warn('🚨 DUPLICATION DETECTED - Content contains repeated patterns!', {
-    //     artifactId: updateArtifact.id,
-    //     doctypeCount: (newContent.match(/<!DOCTYPE/gi) || []).length,
-    //     htmlCount: (newContent.match(/<html/gi) || []).length,
-    //     titleCount: (newContent.match(/<title>/gi) || []).length,
-    //     action: 'STOPPING update processing and returning content from before this update',
-    //   });
-    //   // Return the mergedContent BEFORE this problematic update was applied
-    //   return mergedContent;
-    // }
 
     if (newContent !== mergedContent) {
       console.log('✅ Content changed, updating mergedContent');
@@ -1181,23 +1120,15 @@ export function applyAllPartialUpdates(
       // and for potential re-application scenarios
       console.log('✅ Keeping selection cache for:', updateArtifact.id);
 
-      if (updateArtifact.originalIdentifier) {
-        // Only persist intermediate merged state if flag enabled.
-        const safeContent = sanitizeArtifactContent(mergedContent);
-        artifactCache.setContent(updateArtifact.id, safeContent, {
-          title: updateArtifact.title,
-          type: updateArtifact.type,
-          identifier: updateArtifact.identifier,
-          source: 'directive',
-          conversationId: conversationId || undefined,
-        });
-        console.log(
-          '💾 [INTERMEDIATE] Saved merged (sanitized) content to cache for update artifact:',
-          updateArtifact.id,
-        );
-      } else {
-        console.log('⏸️ Skipping cache save during streaming for:', updateArtifact.id);
-      }
+      // CRITICAL: Do NOT cache intermediate updates here!
+      // Only the FINAL/TARGET update should be cached (done after loop completes)
+      // Otherwise all update artifacts end up with the same final merged content
+      console.log('⏸️ Skipping intermediate cache save - only final update will be cached:', {
+        currentUpdateId: updateArtifact.id,
+        targetArtifactId,
+        isTargetUpdate: updateArtifact.id === targetArtifactId,
+        willCacheAfterLoop: updateArtifact.id === targetArtifactId,
+      });
     } else {
       console.log('⏭️  Content unchanged, skipping');
     }

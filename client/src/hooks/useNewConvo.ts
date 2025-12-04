@@ -1,7 +1,6 @@
 import { useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useGetModelsQuery } from 'librechat-data-provider/react-query';
-import { useRecoilState, useRecoilValue, useSetRecoilState, useRecoilCallback } from 'recoil';
 import {
   Constants,
   FileSources,
@@ -11,6 +10,7 @@ import {
   LocalStorageKeys,
   isAssistantsEndpoint,
 } from 'librechat-data-provider';
+import { useRecoilState, useRecoilValue, useSetRecoilState, useRecoilCallback } from 'recoil';
 import type {
   TPreset,
   TSubmission,
@@ -20,18 +20,18 @@ import type {
 } from 'librechat-data-provider';
 import type { AssistantListItem } from '~/common';
 import {
-  updateLastSelectedModel,
-  getDefaultModelSpec,
+  buildDefaultConvo,
   getDefaultEndpoint,
   getModelSpecPreset,
-  buildDefaultConvo,
-  logger,
+  getDefaultModelSpec,
+  updateLastSelectedModel,
 } from '~/utils';
 import { useDeleteFilesMutation, useGetEndpointsQuery, useGetStartupConfig } from '~/data-provider';
 import useAssistantListMap from './Assistants/useAssistantListMap';
 import { useResetChatBadges } from './useChatBadges';
-import { useApplyModelSpecEffects } from './Agents';
 import { usePauseGlobalAudio } from './Audio';
+import { useApplyModelSpecEffects } from '~/hooks/Agents';
+import { logger } from '~/utils';
 import store from '~/store';
 
 const useNewConvo = (index = 0) => {
@@ -53,11 +53,6 @@ const useNewConvo = (index = 0) => {
   const { pauseGlobalAudio } = usePauseGlobalAudio(index);
   const saveDrafts = useRecoilValue<boolean>(store.saveDrafts);
   const resetBadges = useResetChatBadges();
-
-  // const hasDefaultLastModel = useHasAccess({
-  //   permissionType: PermissionTypes.DEFAULT_LAST_MODEL,
-  //   permission: Permissions.USE,
-  // });
 
   const { mutateAsync } = useDeleteFilesMutation({
     onSuccess: () => {
@@ -84,14 +79,14 @@ const useNewConvo = (index = 0) => {
         const { endpoint = null } = conversation;
         const buildDefaultConversation = (endpoint === null || buildDefault) ?? false;
         const useDefaultLastModel = startupConfig?.interface?.defaultLastModel ?? false;
-        
+
         console.log('🔍 useDefaultLastModel setting:', useDefaultLastModel);
         console.log('🔍 Current conversation:', {
           endpoint: conversation.endpoint,
           model: conversation.model,
           conversationId: conversation.conversationId,
         });
-        
+
         const activePreset =
           // use default preset only when it's defined,
           // preset is not provided,
@@ -115,7 +110,11 @@ const useNewConvo = (index = 0) => {
             endpointsConfig,
           });
 
-          console.log('Default Endpoint - useDefaultLastModel:', useDefaultLastModel, defaultEndpoint );
+          console.log(
+            'Default Endpoint - useDefaultLastModel:',
+            useDefaultLastModel,
+            defaultEndpoint,
+          );
 
           if (!defaultEndpoint) {
             defaultEndpoint = Object.keys(endpointsConfig ?? {})[0] as EModelEndpoint;
@@ -151,7 +150,7 @@ const useNewConvo = (index = 0) => {
             isAssistantEndpoint &&
             conversation.conversationId === Constants.NEW_CONVO
           ) {
-            console.log("here? assisant")
+            console.log('here? assisant');
             const assistant = assistants.find((asst) => asst.id === currentAssistantId);
             conversation.model = assistant?.model;
             updateLastSelectedModel({
@@ -166,20 +165,12 @@ const useNewConvo = (index = 0) => {
           const models = modelsConfig?.[defaultEndpoint] ?? [];
           console.log('Models Config', modelsConfig, defaultEndpoint, models);
           const defaultModelSpec = getDefaultModelSpec(startupConfig);
-
+          console.log('Using default model spec preset:', defaultModelSpec);
           // CRITICAL: When useDefaultLastModel is true, use the default model spec
           // When false, use the active preset (which could be null, allowing fallback to localStorage)
           let lastConversationSetup: TConversation | null = null;
 
-          if (useDefaultLastModel && defaultModelSpec) {
-            // Use default model spec's preset when useDefaultLastModel is true
-            lastConversationSetup = defaultModelSpec.preset as TConversation;
-            // Overwrite conversation fields with lastConversationSetup
-            if (lastConversationSetup) {
-              conversation = { ...conversation, ...lastConversationSetup };
-            }
-            console.log('Using default model spec preset:', lastConversationSetup);
-          } else if (!useDefaultLastModel && activePreset) {
+          if (!useDefaultLastModel && activePreset) {
             // Use active preset when useDefaultLastModel is false
             lastConversationSetup = activePreset as TConversation;
             console.log('Using active preset:', activePreset);
@@ -188,18 +179,17 @@ const useNewConvo = (index = 0) => {
             lastConversationSetup = null;
             console.log('No preset/spec, will fall back to localStorage lastSelectedModel');
           }
-          
+
           console.log('Default Model Spec', defaultModelSpec);
           console.log('Active Preset', activePreset);
           console.log('Last Conversation Setup:', lastConversationSetup);
           console.log('Will use default model spec:', useDefaultLastModel);
-          console.log("conversation sent", conversation, defaultEndpoint)
+          
           conversation = buildDefaultConvo({
             conversation,
-            lastConversationSetup,
+            lastConversationSetup: activePreset as TConversation,
             endpoint: defaultEndpoint,
             models,
-            useDefaultLastModel,
           });
           console.log('Built conversation:', conversation);
         }

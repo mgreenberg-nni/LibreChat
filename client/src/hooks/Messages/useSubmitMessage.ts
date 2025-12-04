@@ -43,13 +43,13 @@ export default function useSubmitMessage() {
   useEffect(() => {
     if (!latestMessage) return;
     console.log('latestMessage', latestMessage);
-    const updateItem = latestMessage?.content?.find(
-      (item) =>
-        item &&
-        item.type === 'text' &&
-        typeof item.text === 'string' &&
-        item.text.includes('::artifactupdate'),
-    );
+    // const updateItem = latestMessage?.content?.find(
+    //   (item) =>
+    //     item &&
+    //     item.type === 'text' &&
+    //     typeof item.text === 'string' &&
+    //     item.text.includes('::artifactupdate'),
+    // );
     // Check if we have a callback for this message
     const messageKey = latestMessage.parentMessageId;
     console.log('messageKEy', messageKey, responseCallbacksRef.current);

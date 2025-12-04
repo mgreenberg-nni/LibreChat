@@ -12,13 +12,11 @@ const buildDefaultConvo = ({
   conversation,
   endpoint = null,
   lastConversationSetup,
-  useDefaultLastModel = null,
 }: {
   models: string[];
   conversation: TConversation;
   endpoint?: EModelEndpoint | null;
   lastConversationSetup: TConversation | null;
-  useDefaultLastModel: boolean | null;
 }): TConversation => {
   console.log("build defauly conversation", lastConversationSetup, conversation);
   const { lastSelectedModel, lastSelectedTools } = getLocalStorageItems();
