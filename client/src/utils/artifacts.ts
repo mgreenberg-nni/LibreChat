@@ -9,6 +9,8 @@ const artifactFilename = {
   'application/vnd.react': 'App.tsx',
   'text/html': 'index.html',
   'application/vnd.code-html': 'index.html',
+  'doc/pptx': 'powerpoint.pptx',
+  'doc/xlsx': 'excel.xlsx',
   // mermaid and markdown types are handled separately in useArtifactProps.ts
   default: 'index.html',
   // 'css': 'css',
@@ -23,7 +25,9 @@ const artifactTemplate: Record<
   | 'application/vnd.mermaid'
   | 'text/markdown'
   | 'text/md'
-  | 'text/plain',
+  | 'text/plain'
+  | 'doc/pptx'
+  | 'doc/xlsx',
   SandpackPredefinedTemplate | undefined
 > = {
   'text/html': 'static',
@@ -33,12 +37,9 @@ const artifactTemplate: Record<
   'text/markdown': 'react-ts',
   'text/md': 'react-ts',
   'text/plain': 'react-ts',
+  'doc/pptx': 'react-ts',
+  'doc/xlsx': 'react-ts',
   default: 'static',
-  // 'css': 'css',
-  // 'javascript': 'js',
-  // 'typescript': 'ts',
-  // 'jsx': 'jsx',
-  // 'tsx': 'tsx',
 };
 
 export function getKey(type: string, language?: string): string {
@@ -109,11 +110,21 @@ const markdownDependencies = {
   'marked-react': '^2.0.0',
 };
 
+const powerpointDependencies = {
+  'pptxgenjs-react': '^4.0.1',
+};
+
+const excelDependencies = {
+  'node-xlsx': '^0.24.0',
+};
+
 const dependenciesMap: Record<
   | keyof typeof artifactFilename
   | 'application/vnd.mermaid'
   | 'text/markdown'
   | 'text/md'
+  | 'doc/pptx'
+  | 'doc/xlsx'
   | 'text/plain',
   Record<string, string>
 > = {
@@ -124,6 +135,8 @@ const dependenciesMap: Record<
   'text/markdown': markdownDependencies,
   'text/md': markdownDependencies,
   'text/plain': markdownDependencies,
+  'doc/pptx': powerpointDependencies,
+  'doc/xlsx': excelDependencies,
   default: standardDependencies,
 };
 

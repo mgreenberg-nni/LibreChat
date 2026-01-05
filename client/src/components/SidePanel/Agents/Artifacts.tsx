@@ -40,6 +40,7 @@ export default function Artifacts() {
   const isEnabled = artifactsMode !== undefined && artifactsMode !== '';
   const isCustomEnabled = artifactsMode === ArtifactModes.CUSTOM;
   const isShadcnEnabled = artifactsMode === ArtifactModes.SHADCNUI;
+  const isDefaultEnabled = artifactsMode === ArtifactModes.DEFAULT;
 
   return (
     <div className="w-full">

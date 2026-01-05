@@ -31,6 +31,9 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
   useEffect(() => {
     console.log('🔄 [ArtifactsProvider] Checking for artifacts in conversation');
 
+    // CRITICAL: Get conversationId early
+    const currentConversationId = conversation?.conversationId ?? null;
+
     // Check all messages in the conversation for artifacts, not just the latest
     if (conversation?.messages && Array.isArray(conversation.messages)) {
       const allArtifactsFromConversation: any[] = [];
@@ -38,6 +41,10 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
       conversation.messages.forEach((message: any) => {
         if (message?.text) {
           const messageArtifacts = extractAllArtifactsFromMessage(message.text, message.messageId);
+          // CRITICAL: Add conversationId to each artifact
+          messageArtifacts.forEach((artifact) => {
+            artifact.conversationId = currentConversationId;
+          });
           allArtifactsFromConversation.push(...messageArtifacts);
         }
       });
@@ -45,6 +52,8 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
       console.log(
         '🎯 [ArtifactsProvider] Found artifacts from all messages:',
         allArtifactsFromConversation.length,
+        'conversationId:',
+        currentConversationId,
       );
 
       if (allArtifactsFromConversation.length > 0) {
@@ -97,6 +106,10 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
         latestMessage.messageId,
       );
       if (allArtifacts.length > 0) {
+        // CRITICAL: Add conversationId to fallback artifacts too
+        allArtifacts.forEach((artifact) => {
+          artifact.conversationId = currentConversationId;
+        });
         const artifactMap = Object.fromEntries(allArtifacts.map((a) => [a.id, a]));
         setArtifacts((prev) => ({ ...prev, ...artifactMap }));
         setVisibleArtifacts((prev) => ({ ...prev, ...artifactMap }));
@@ -104,6 +117,7 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
     }
   }, [
     conversation?.messages,
+    conversation?.conversationId,
     latestMessage?.text,
     latestMessage?.messageId,
     latestMessage?.unfinished,

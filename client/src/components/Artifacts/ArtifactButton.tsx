@@ -53,7 +53,7 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
           [artifactToSet.id]: artifactToSet,
         }));
       },
-      100,
+      750,
     ),
   );
 
@@ -83,28 +83,74 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
     <div className="group relative my-4 rounded-xl text-sm text-text-primary">
       {(() => {
         const handleClick = () => {
+          console.log('[ArtifactButton] Click handler called:', {
+            artifactId: artifact.id,
+            isSelected,
+            currentArtifactId,
+            willDeselect: isSelected,
+          });
+
           if (isSelected) {
+            console.log('[ArtifactButton] Deselecting artifact:', artifact.id);
             resetCurrentArtifactId();
             setVisible(false);
             return;
           }
 
-          console.log('[ArtifactButton] Clicked:', { id: artifact.id, title: artifact.title });
+          console.log('[ArtifactButton] Selecting artifact:', {
+            id: artifact.id,
+            title: artifact.title,
+          });
+          console.log('🔍 [ArtifactButton] Current artifacts state:', {
+            artifactsStateKeys: Object.keys(_artifacts ?? {}),
+            artifactsCount: Object.keys(_artifacts ?? {}).length,
+            hasClickedArtifact: !!_artifacts?.[artifact.id],
+            clickedArtifactId: artifact.id,
+            artifactConversationId: artifact.conversationId,
+            currentConversationId,
+          });
 
           // CRITICAL: Check if this artifact belongs to the current conversation
-          // Artifacts are stored per-conversation, so clicking artifacts from other chats won't work
-          const artifactExistsInCurrentConversation = _artifacts?.[artifact.id] != null;
+          // Strategy 1: Check if artifact exists in state
+          const artifactExistsInState = _artifacts?.[artifact.id] != null;
+          
+          // Strategy 2: Check conversationId match (if available)
+          const conversationIdMatches = 
+            !artifact.conversationId || // No conversationId set (legacy artifacts)
+            !currentConversationId ||    // No current conversation (edge case)
+            artifact.conversationId === currentConversationId;
 
-          if (!artifactExistsInCurrentConversation) {
-            console.warn('⚠️ [ArtifactButton] Artifact does not belong to current conversation:', {
+          // CRITICAL FIX: If artifact exists in visibleArtifacts but not in state,
+          // it might just be a timing issue. Add it to state instead of blocking.
+          if (!artifactExistsInState) {
+            console.warn('⚠️ [ArtifactButton] Artifact not in state - checking conversationId:', {
               artifactId: artifact.id,
+              artifactConversationId: artifact.conversationId,
               currentConversationId,
-              artifactInState: !!_artifacts?.[artifact.id],
-              message:
-                'This artifact belongs to a different conversation. Switch to that conversation to view it.',
+              conversationIdMatches,
             });
-            // Don't open the artifact - it's not in the current conversation's state
-            return;
+
+            // If conversationId matches or is not set, add artifact to state
+            if (conversationIdMatches) {
+              console.log('✅ [ArtifactButton] Adding artifact to state (same conversation):', {
+                artifactId: artifact.id,
+                conversationId: artifact.conversationId || 'not set',
+              });
+              
+              setArtifacts((prev) => ({
+                ...prev,
+                [artifact.id]: artifact,
+              }));
+            } else {
+              // conversationId mismatch - truly belongs to different conversation
+              console.warn('⚠️ [ArtifactButton] Artifact belongs to different conversation:', {
+                artifactId: artifact.id,
+                artifactConversationId: artifact.conversationId,
+                currentConversationId,
+                message: 'This artifact belongs to a different conversation.',
+              });
+              return;
+            }
           }
 
           setCurrentArtifactId(artifact.id);

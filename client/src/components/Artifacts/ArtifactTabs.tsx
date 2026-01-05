@@ -133,27 +133,23 @@ export default function ArtifactTabs({
         ? Object.values(_artifacts)
             .filter((a) => a && a.identifier === baseIdentifier)
             .sort((a, b) => {
-              const _indexA =
-                a?.index ?? parseInt(a?.id?.match(/_update(\d+)_/)?.[1] || '-1', 10);
-              const _indexB =
-                b?.index ?? parseInt(b?.id?.match(/_update(\d+)_/)?.[1] || '-1', 10);
+              const _indexA = a?.index ?? parseInt(a?.id?.match(/_update(\d+)_/)?.[1] || '-1', 10);
+              const _indexB = b?.index ?? parseInt(b?.id?.match(/_update(\d+)_/)?.[1] || '-1', 10);
               return _indexB - _indexA; // Descending: newest first
             })
         : [];
-console.log("relatedArtifacts:", { relatedArtifacts });
-console.log("_artifacts:", { _artifacts });
+      console.log("relatedArtifacts:", { relatedArtifacts });
+      console.log("_artifacts:", { _artifacts });
       // Find the most recent artifact BEFORE this one (highest index less than current)
       // This could be update(N-1) or the base artifact
       const previousArtifact = relatedArtifacts.find((a) => {
         //if (!a?.isUpdate) return true; // Base artifact is always a candidate
-        const artifactIndex =
-          a?.index ?? parseInt(a?.id?.match(/_update(\d+)_/)?.[1] || '0', 10);
+        const artifactIndex = a?.index ?? parseInt(a?.id?.match(/_update(\d+)_/)?.[1] || '0', 10);
         return artifactIndex < currentUpdateIndex;
       });
 
       // Fallback: if no previous update found, use base artifact
-      const originalArtifact =
-        previousArtifact || relatedArtifacts.find((a) => a && !a.isUpdate);
+      const originalArtifact = previousArtifact || relatedArtifacts.find((a) => a && !a.isUpdate);
 
       console.log('🔍 [mergedArtifact] Previous artifact search:', {
         baseIdentifier,

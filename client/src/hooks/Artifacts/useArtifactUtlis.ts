@@ -666,57 +666,164 @@ export function applyPartialUpdate(
       endColumn,
     });
 
-    // CRITICAL: If text doesn't match, REFUSE to apply update
-    // if (currentTextAtLocation !== cachedSelection.originalText) {
-    //   console.error('❌❌❌ [VALIDATION FAILED] Original text does NOT match current content!', {
-    //     artifactId,
-    //     expectedText: cachedSelection.originalText.substring(0, 150),
-    //     actualText: currentTextAtLocation.substring(0, 150),
-    //     startLine,
-    //     endLine,
-    //     startColumn,
-    //     endColumn,
-    //     REFUSING_TO_UPDATE: true,
-    //     REASON:
-    //       'Content at target location has changed - update would be applied to wrong location',
-    //     SOLUTION: [
-    //       'The content at the specified location has been modified',
-    //       'Update cannot be safely applied without knowing new location',
-    //       'User should refresh page or manually apply update',
-    //     ],
-    //   });
+    // NEW: If text doesn't match, search for it in nearby lines (±5 lines)
+    if (currentTextAtLocation !== cachedSelection.originalText) {
+      console.warn('⚠️ [VALIDATION] Text mismatch - searching nearby lines...', {
+        originalStartLine: startLine,
+        originalEndLine: endLine,
+        searchingRange: `${Math.max(0, startLine - 5)} to ${Math.min(lines.length - 1, endLine + 5)}`,
+      });
 
-    //   // Return original content unchanged - DO NOT apply update to wrong location
-    //   return originalContent;
-    // }
+      let foundMatch = false;
+      let newStartLine = startLine;
+      let newEndLine = endLine;
+      let newStartColumn = startColumn;
+      let newEndColumn = endColumn;
 
-    console.log('✅ [VALIDATION PASSED] Original text matches - safe to apply update');
+      // Search in a window of ±5 lines
+      const searchWindowStart = Math.max(0, startLine - 5);
+      const searchWindowEnd = Math.min(lines.length - 1, endLine + 5);
+
+      for (let searchLine = searchWindowStart; searchLine <= searchWindowEnd; searchLine++) {
+        // Try to find the originalText starting at this line
+        if (startLine === endLine) {
+          // Single-line search
+          const line = lines[searchLine] || '';
+          const columnIndex = line.indexOf(cachedSelection.originalText);
+          
+          if (columnIndex !== -1) {
+            // Found it!
+            newStartLine = searchLine;
+            newEndLine = searchLine;
+            newStartColumn = columnIndex;
+            newEndColumn = columnIndex + cachedSelection.originalText.length;
+            foundMatch = true;
+            
+            console.log('✅ [VALIDATION] Found originalText at different location!', {
+              originalLine: startLine,
+              foundAtLine: searchLine,
+              lineOffset: searchLine - startLine,
+              originalColumn: startColumn,
+              foundAtColumn: columnIndex,
+              columnOffset: columnIndex - startColumn,
+            });
+            break;
+          }
+        } else {
+          // Multi-line search - check if the text spans multiple lines starting here
+          const searchEndLine = Math.min(lines.length - 1, searchLine + (endLine - startLine));
+          const potentialMatch = lines.slice(searchLine, searchEndLine + 1).join('\n');
+          
+          if (potentialMatch.includes(cachedSelection.originalText)) {
+            // Found it! Now find exact position
+            const firstLineText = lines[searchLine];
+            const matchStart = potentialMatch.indexOf(cachedSelection.originalText);
+            
+            // Calculate which line the match starts on
+            const beforeMatch = potentialMatch.substring(0, matchStart);
+            const newlinesBefore = (beforeMatch.match(/\n/g) || []).length;
+            const startLineOffset = newlinesBefore;
+            
+            newStartLine = searchLine + startLineOffset;
+            newStartColumn = matchStart - beforeMatch.lastIndexOf('\n') - 1;
+            if (newStartColumn < 0) newStartColumn = matchStart; // First line case
+            
+            // Calculate end position
+            const textLines = cachedSelection.originalText.split('\n');
+            if (textLines.length === 1) {
+              newEndLine = newStartLine;
+              newEndColumn = newStartColumn + cachedSelection.originalText.length;
+            } else {
+              newEndLine = newStartLine + textLines.length - 1;
+              newEndColumn = textLines[textLines.length - 1].length;
+            }
+            
+            foundMatch = true;
+            console.log('✅ [VALIDATION] Found multi-line originalText at different location!', {
+              originalStartLine: startLine,
+              foundAtLine: newStartLine,
+              lineOffset: newStartLine - startLine,
+            });
+            break;
+          }
+        }
+      }
+
+      if (foundMatch) {
+        // Update the coordinates to use the corrected location
+        console.log('🔧 [VALIDATION] Correcting line/column numbers:', {
+          before: { startLine, endLine, startColumn, endColumn },
+          after: { startLine: newStartLine, endLine: newEndLine, startColumn: newStartColumn, endColumn: newEndColumn },
+          correction: 'Using corrected location for merge',
+        });
+        
+        // Update the local variables that will be used in the merge
+        // We need to reassign because they were declared with const
+        // So we'll use the new variables in the rest of the function
+        cachedSelection = {
+          ...cachedSelection,
+          startLine: newStartLine,
+          endLine: newEndLine,
+          startColumn: newStartColumn,
+          endColumn: newEndColumn,
+        };
+        
+        // Re-extract lines with corrected positions for validation
+        const correctedLines = originalContent.split('\n');
+        if (newStartLine === newEndLine) {
+          currentTextAtLocation = correctedLines[newStartLine]?.slice(newStartColumn, newEndColumn) || '';
+        } else {
+          const firstLinePart = correctedLines[newStartLine]?.slice(newStartColumn) || '';
+          const lastLinePart = correctedLines[newEndLine]?.slice(0, newEndColumn) || '';
+          const middleLines = correctedLines.slice(newStartLine + 1, newEndLine);
+          currentTextAtLocation = [firstLinePart, ...middleLines, lastLinePart].join('\n');
+        }
+        
+        console.log('✅ [VALIDATION] Verified corrected location matches:', {
+          matches: currentTextAtLocation === cachedSelection.originalText,
+        });
+      } else {
+        console.error('❌ [VALIDATION] Could not find originalText in nearby lines!', {
+          searchedLines: `${searchWindowStart} to ${searchWindowEnd}`,
+          originalText: cachedSelection.originalText.substring(0, 100),
+          decision: 'Proceeding with original coordinates (may fail)',
+        });
+      }
+    } else {
+      console.log('✅ [VALIDATION PASSED] Original text matches - safe to apply update');
+    }
   } else if (skipValidation) {
     console.log('⏭️ [VALIDATION SKIPPED] Sequential update mode - validation disabled');
   } else {
     console.warn('⚠️ [VALIDATION SKIPPED] No originalText in selection context');
   }
 
+  // Re-extract line/column numbers (may have been corrected above)
+  const finalStartLine = cachedSelection.startLine;
+  const finalEndLine = cachedSelection.endLine;
+  const finalStartColumn = cachedSelection.startColumn;
+  const finalEndColumn = cachedSelection.endColumn;
+
   console.log('📝 [MERGE CONTENT] What we are replacing:', {
     originalContentPreview: originalContent.substring(0, 300),
     updateContentPreview: updateContent.substring(0, 300),
-    lineBeingModified: startLine,
-    currentLineContent: lines[startLine],
-    selectedTextInLine: lines[startLine]?.substring(startColumn, endColumn),
+    lineBeingModified: finalStartLine,
+    currentLineContent: lines[finalStartLine],
+    selectedTextInLine: lines[finalStartLine]?.substring(finalStartColumn, finalEndColumn),
   });
 
-  console.log('updateContent', updateContent, startLine, endLine, startColumn, endColumn);
+  console.log('updateContent', updateContent, finalStartLine, finalEndLine, finalStartColumn, finalEndColumn);
   console.log('updateLines', updateLines);
-  if (startLine === endLine) {
+  if (finalStartLine === finalEndLine) {
     // Single-line selection: replace only the substring
-    const line = lines[startLine] || '';
-    const before = line.slice(0, startColumn);
-    const after = line.slice(endColumn);
+    const line = lines[finalStartLine] || '';
+    const before = line.slice(0, finalStartColumn);
+    const after = line.slice(finalEndColumn);
 
     console.log('🎯 [SINGLE LINE UPDATE]:', {
-      lineNumber: startLine,
+      lineNumber: finalStartLine,
       originalLine: line,
-      selectedPortion: line.slice(startColumn, endColumn),
+      selectedPortion: line.slice(finalStartColumn, finalEndColumn),
       before: before,
       after: after,
       updateContent: updateContent,
@@ -730,8 +837,8 @@ export function applyPartialUpdate(
       before,
       'after:',
       after,
-      startLine,
-      endLine,
+      finalStartLine,
+      finalEndLine,
     );
 
     // CRITICAL: If updateContent has newlines but we're replacing a single line,
@@ -753,50 +860,50 @@ export function applyPartialUpdate(
       });
 
       const newLines = [
-        ...lines.slice(0, startLine),
+        ...lines.slice(0, finalStartLine),
         firstLine,
         ...middleLines,
         lastLine,
-        ...lines.slice(startLine + 1),
+        ...lines.slice(finalStartLine + 1),
       ];
       console.log('Result lines:', newLines);
       const result = newLines.join('\n');
       return result.replace(/\n$/, ''); // Strip only the last newline
     }
 
-    lines[startLine] = before + updateContent + after;
-    console.log('lines after single line update artifactutls', lines[startLine], updateContent);
+    lines[finalStartLine] = before + updateContent + after;
+    console.log('lines after single line update artifactutls', lines[finalStartLine], updateContent);
     return lines.join('\n');
   } else {
     // Multi-line selection: replace partial start/end lines and all lines in between
-    const beforeStart = lines[startLine]?.slice(0, startColumn) || '';
-    const afterEnd = lines[endLine]?.slice(endColumn) || '';
-    const before = lines.slice(0, startLine);
-    const after = lines.slice(endLine + 1);
+    const beforeStart = lines[finalStartLine]?.slice(0, finalStartColumn) || '';
+    const afterEnd = lines[finalEndLine]?.slice(finalEndColumn) || '';
+    const before = lines.slice(0, finalStartLine);
+    const after = lines.slice(finalEndLine + 1);
 
     console.log('🔧 [MULTI-LINE UPDATE]:', {
-      startLine,
-      startColumn,
-      endColumn,
+      startLine: finalStartLine,
+      startColumn: finalStartColumn,
+      endColumn: finalEndColumn,
       beforeStart: `"${beforeStart}"`,
       afterEnd: `"${afterEnd}"`,
       updateLinesCount: updateLines.length,
       updateContentPreview: updateContent.substring(0, 200),
-      originalLineAtStart: lines[startLine],
-      originalLineAtEnd: lines[endLine],
+      originalLineAtStart: lines[finalStartLine],
+      originalLineAtEnd: lines[finalEndLine],
       linesBeforeSelection: before.length,
       linesAfterSelection: after.length,
     });
 
     console.log('📋 [MULTI-LINE UPDATE] Original lines being replaced:', {
-      lineRange: `${startLine}-${endLine}`,
-      linesToReplace: lines.slice(startLine, endLine + 1),
+      lineRange: `${finalStartLine}-${finalEndLine}`,
+      linesToReplace: lines.slice(finalStartLine, finalEndLine + 1),
     });
 
     // CRITICAL: Check if start/end are at line boundaries (full line selection)
     // If startColumn is 0 and endColumn is at end of line, don't add prefix/suffix
     const isFullLineSelection =
-      startColumn === 0 && (afterEnd.trim() === '' || endColumn === (lines[endLine]?.length || 0));
+      finalStartColumn === 0 && (afterEnd.trim() === '' || finalEndColumn === (lines[finalEndLine]?.length || 0));
 
     console.log('🔍 [applyPartialUpdate] Selection type:', {
       isFullLineSelection,

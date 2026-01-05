@@ -198,17 +198,17 @@ export function createArtifactCacheMethods(mongoose: typeof import('mongoose')) 
 
       // DIAGNOSTIC: If we got 0 results, check if there are ANY entries for this user
       if (results.length === 0) {
-        const allUserEntries = await ArtifactCache.find({ userId }).limit(10);
-        console.warn('⚠️ [DB] No entries found for conversationId! Checking all user entries:', {
-          queriedConversationId: conversationId,
-          totalUserEntries: allUserEntries.length,
-          sampleConversationIds: allUserEntries.map((e) => ({
-            conversationId: e.conversationId,
-            artifactId: e.artifactId,
-            cacheType: e.cacheType,
-            matches: e.conversationId === conversationId,
-          })),
-        });
+        //const allUserEntries = await ArtifactCache.find({ userId }).limit(10);
+        // console.warn('⚠️ [DB] No entries found for conversationId! Checking all user entries:', {
+        //   queriedConversationId: conversationId,
+        //   totalUserEntries: allUserEntries.length,
+        //   sampleConversationIds: allUserEntries.map((e) => ({
+        //     conversationId: e.conversationId,
+        //     artifactId: e.artifactId,
+        //     cacheType: e.cacheType,
+        //     matches: e.conversationId === conversationId,
+        //   })),
+        // });
       }
 
       return results;

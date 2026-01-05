@@ -40,18 +40,18 @@ class ArtifactCacheApiService {
     } = {},
   ): Promise<ArtifactCacheApiEntry | null> {
     try {
-      // console.log('🌐🌐🌐 [ArtifactCacheApi.saveEntry] ========== FRONTEND API ENTRY ==========', {
-      //   artifactId,
-      //   cacheType,
-      //   conversationId: options.conversationId,
-      //   messageId: options.messageId,
-      //   hasConversationId: !!options.conversationId,
-      //   dataKeys: Object.keys(data),
-      //   dataContentLength: (data as any).content?.length || 0,
-      //   dataContentPreview: (data as any).content?.substring(0, 200) || 'NO CONTENT FIELD',
-      //   fullDataPreview: JSON.stringify(data).substring(0, 300),
-      //   timestamp: new Date().toISOString(),
-      // });
+      console.log('🌐🌐🌐 [ArtifactCacheApi.saveEntry] ========== FRONTEND API ENTRY ==========', {
+        artifactId,
+        cacheType,
+        conversationId: options.conversationId,
+        messageId: options.messageId,
+        hasConversationId: !!options.conversationId,
+        dataKeys: Object.keys(data),
+        dataContentLength: (data as any).content?.length || 0,
+        dataContentPreview: (data as any).content?.substring(0, 200) || 'NO CONTENT FIELD',
+        fullDataPreview: JSON.stringify(data).substring(0, 300),
+        timestamp: new Date().toISOString(),
+      });
 
       const result: ArtifactCacheApiResponse = await request.post(this.baseUrl, {
         artifactId,
@@ -60,15 +60,15 @@ class ArtifactCacheApiService {
         ...options,
       });
 
-      // console.log('🌐🌐🌐 [ArtifactCacheApi.saveEntry] ========== BACKEND RESPONSE ==========', {
-      //   success: result.success,
-      //   hasEntry: !!result.entry,
-      //   savedEntryId: result.entry?._id,
-      //   savedConversationId: result.entry?.conversationId,
-      //   savedArtifactId: result.entry?.artifactId,
-      //   error: result.error,
-      //   message: result.message,
-      // });
+      console.log('🌐🌐🌐 [ArtifactCacheApi.saveEntry] ========== BACKEND RESPONSE ==========', {
+        success: result.success,
+        hasEntry: !!result.entry,
+        savedEntryId: result.entry?._id,
+        savedConversationId: result.entry?.conversationId,
+        savedArtifactId: result.entry?.artifactId,
+        error: result.error,
+        message: result.message,
+      });
 
       if (!result.success) {
         console.error(
@@ -78,10 +78,27 @@ class ArtifactCacheApiService {
         return null;
       }
 
-      //console.log('✅✅✅ [ArtifactCacheApi.saveEntry] Successfully saved to database!');
+      console.log('✅✅✅ [ArtifactCacheApi.saveEntry] Successfully saved to database!');
       return result.entry || null;
     } catch (error) {
-      console.error('❌❌❌ [ArtifactCacheApi.saveEntry] EXCEPTION during API call:', error);
+      console.error('❌❌❌ [ArtifactCacheApi.saveEntry] EXCEPTION during API call:', {
+        error,
+        errorMessage: (error as any)?.message,
+        errorStack: (error as any)?.stack,
+        errorResponse: (error as any)?.response,
+        errorStatus: (error as any)?.response?.status,
+        errorData: (error as any)?.response?.data,
+        artifactId,
+        cacheType,
+        conversationId: options.conversationId,
+        POSSIBLE_CAUSES: [
+          '1. Backend server not running',
+          '2. CORS issue',
+          '3. Authentication token missing/invalid',
+          '4. Network error',
+          '5. Route not registered properly',
+        ],
+      });
       return null;
     }
   }
