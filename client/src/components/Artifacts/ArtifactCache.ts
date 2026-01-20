@@ -15,6 +15,7 @@ export interface ArtifactSelectionContext {
   artifactMessageId?: string;
   conversationId?: string; // CRITICAL: Store conversationId for database sync
   timestamp?: number;
+  source?: 'user' | 'llm'; // NEW: Track if selection came from manual user action or LLM prompt
 }
 
 export interface ArtifactContentCache {
@@ -366,35 +367,24 @@ export const artifactCache = {
     options: { conversationId?: string; messageId?: string } = {},
   ) => {
     try {
-      console.log('🌐 [ArtifactCache._syncToDatabase] ATTEMPTING database sync:', {
-        artifactId,
-        cacheType,
-        conversationId: options.conversationId,
-        messageId: options.messageId,
-        hasConversationId: !!options.conversationId,
-        dataPreview:
-          cacheType === 'selection'
-            ? {
-                startLine: (data as any).startLine,
-                endLine: (data as any).endLine,
-              }
-            : 'content',
-      });
-
+      // SILENT MODE: Try to sync but don't spam console on failure
       const result = await artifactCacheApi.saveEntry(artifactId, cacheType, data, options);
 
-      console.log('✅✅✅ [ArtifactCache._syncToDatabase] Database sync COMPLETED:', {
-        artifactId,
-        cacheType,
-        success: !!result,
-        conversationId: options.conversationId,
-        savedConversationId: result?.conversationId,
-        resultPreview: result ? JSON.stringify(result).substring(0, 200) : 'null',
-      });
+      if (!result) {
+        // Failed but that's ok - localStorage is working
+        return null;
+      }
 
       return result;
-    } catch (error) {
-      console.error('❌ [ArtifactCache] Failed to sync to database:', error);
+    } catch (_error) {
+      // Silently fail - localStorage fallback is sufficient
+      // Only log the first error to avoid console spam
+      if (!(window as any)._artifactSyncWarningShown) {
+        console.warn(
+          '⚠️ [ArtifactCache] Database sync unavailable - artifacts will use localStorage only',
+        );
+        (window as any)._artifactSyncWarningShown = true;
+      }
       return null;
     }
   },
@@ -591,18 +581,49 @@ export const artifactCache = {
     console.log('💾💾💾 [ArtifactCache.setSelection] ========== EXIT POINT ==========');
   },
 
+  // CRITICAL: Normalize artifact IDs to handle both old (with slashes) and new (with dashes) formats
+  // Old format: react-todo-list_application/vnd.react_title_messageId
+  // New format: react-todo-list_application-vnd-react_title_messageId
+  _normalizeArtifactId: (artifactId: string): string => {
+    // Replace slashes with dashes to match new format
+    return artifactId.replace(/\//g, '-');
+  },
+
   getSelection: (artifactId: string): ArtifactSelectionContext | undefined => {
-    return artifactCache._selectionCache.get(artifactId);
+    // Try normalized ID first (new format)
+    const normalizedId = artifactCache._normalizeArtifactId(artifactId);
+    let selection = artifactCache._selectionCache.get(normalizedId);
+    
+    // Fallback: try original ID (for backward compatibility)
+    if (!selection && normalizedId !== artifactId) {
+      selection = artifactCache._selectionCache.get(artifactId);
+    }
+    
+    return selection;
   },
 
   isSelectionValid: (artifactId: string, maxAge = 30000): boolean => {
-    const entry = artifactCache._selectionCache.get(artifactId);
+    const normalizedId = artifactCache._normalizeArtifactId(artifactId);
+    let entry = artifactCache._selectionCache.get(normalizedId);
+    
+    // Fallback: try original ID
+    if (!entry && normalizedId !== artifactId) {
+      entry = artifactCache._selectionCache.get(artifactId);
+    }
+    
     if (!entry) return false;
     return Date.now() - (entry.timestamp || 0) < maxAge;
   },
 
   clearSelection: (artifactId: string) => {
-    artifactCache._selectionCache.delete(artifactId);
+    const normalizedId = artifactCache._normalizeArtifactId(artifactId);
+    
+    // Clear both formats to be safe
+    artifactCache._selectionCache.delete(normalizedId);
+    if (normalizedId !== artifactId) {
+      artifactCache._selectionCache.delete(artifactId);
+    }
+    
     artifactCache._saveToStorage(); // Persist to localStorage
   },
 
@@ -804,21 +825,21 @@ export const artifactCache = {
 
   // Flush all pending database syncs immediately
   flushPendingSyncs: async () => {
-    console.log('🌊 [ArtifactCache.flushPendingSyncs] FLUSHING ALL PENDING SYNCS...');
+    //console.log('🌊 [ArtifactCache.flushPendingSyncs] FLUSHING ALL PENDING SYNCS...');
 
     const promises: Promise<any>[] = [];
 
     // CRITICAL: Also sync all current cache entries immediately
     // This ensures selections made right before refresh are saved
-    console.log(
-      '💾 [ArtifactCache.flushPendingSyncs] Syncing ALL current selections to database...',
-    );
+    // console.log(
+    //   '💾 [ArtifactCache.flushPendingSyncs] Syncing ALL current selections to database...',
+    // );
     for (const [artifactId, selectionData] of artifactCache._selectionCache.entries()) {
-      console.log('📤 [flushPendingSyncs] Syncing selection for:', artifactId, {
-        conversationId: selectionData.conversationId, // Use stored conversationId (CORRECT)
-        artifactMessageId: selectionData.artifactMessageId,
-        BUG_FIX: 'Using selectionData.conversationId instead of selectionData.artifactMessageId',
-      });
+      // console.log('📤 [flushPendingSyncs] Syncing selection for:', artifactId, {
+      //   conversationId: selectionData.conversationId, // Use stored conversationId (CORRECT)
+      //   artifactMessageId: selectionData.artifactMessageId,
+      //   BUG_FIX: 'Using selectionData.conversationId instead of selectionData.artifactMessageId',
+      // });
       promises.push(
         artifactCache._syncToDatabase(artifactId, 'selection', selectionData, {
           conversationId: selectionData.conversationId, // FIXED: Use conversationId, not artifactMessageId
@@ -872,14 +893,14 @@ export const artifactCache = {
     artifactCache._databaseSyncTimers.clear();
 
     await Promise.all(promises);
-    console.log(
-      '✅ [ArtifactCache.flushPendingSyncs] Flushed all pending database syncs:',
-      promises.length,
-    );
+    // console.log(
+    //   '✅ [ArtifactCache.flushPendingSyncs] Flushed all pending database syncs:',
+    //   promises.length,
+    // );
 
     // CRITICAL: Also flush localStorage immediately (bypass debounce)
     artifactCache._flushStorageNow();
-    console.log('✅ [ArtifactCache.flushPendingSyncs] Also flushed localStorage');
+    //console.log('✅ [ArtifactCache.flushPendingSyncs] Also flushed localStorage');
   },
 
   // Initialization method - call this when the app starts
@@ -905,49 +926,49 @@ export const artifactCache = {
       );
 
       // CRITICAL: Log what's currently in cache BEFORE loading from database
-      console.log('📦 [ArtifactCache] Content cache state BEFORE database load:', {
-        contentCacheSize: artifactCache._contentCache.size,
-        contentCacheKeys: Array.from(artifactCache._contentCache.keys()),
-        contentCachePreviews: Array.from(artifactCache._contentCache.entries()).map(
-          ([id, content]) => ({
-            artifactId: id,
-            contentLength: content.content?.length || 0,
-            source: content.source,
-            timestamp: content.timestamp,
-          }),
-        ),
-      });
+      // console.log('📦 [ArtifactCache] Content cache state BEFORE database load:', {
+      //   contentCacheSize: artifactCache._contentCache.size,
+      //   contentCacheKeys: Array.from(artifactCache._contentCache.keys()),
+      //   contentCachePreviews: Array.from(artifactCache._contentCache.entries()).map(
+      //     ([id, content]) => ({
+      //       artifactId: id,
+      //       contentLength: content.content?.length || 0,
+      //       source: content.source,
+      //       timestamp: content.timestamp,
+      //     }),
+      //   ),
+      // });
 
       const entries = await artifactCacheApi.getConversationEntries(conversationId);
 
-      console.log('📥 [ArtifactCache] Received entries from database:', {
-        conversationId,
-        entriesCount: entries.length,
-        entryTypes: entries.map((e) => e.cacheType),
-        entryArtifactIds: entries.map((e) => e.artifactId),
-        contentEntries: entries
-          .filter((e) => e.cacheType === 'content')
-          .map((e) => ({
-            artifactId: e.artifactId,
-            contentLength: (e.data as ArtifactContentCache).content?.length || 0,
-            contentPreview: (e.data as ArtifactContentCache).content?.substring(0, 100),
-          })),
-        selectionEntries: entries
-          .filter((e) => e.cacheType === 'selection')
-          .map((e) => ({
-            artifactId: e.artifactId,
-            data: e.data,
-          })),
-      });
+      // console.log('📥 [ArtifactCache] Received entries from database:', {
+      //   conversationId,
+      //   entriesCount: entries.length,
+      //   entryTypes: entries.map((e) => e.cacheType),
+      //   entryArtifactIds: entries.map((e) => e.artifactId),
+      //   contentEntries: entries
+      //     .filter((e) => e.cacheType === 'content')
+      //     .map((e) => ({
+      //       artifactId: e.artifactId,
+      //       contentLength: (e.data as ArtifactContentCache).content?.length || 0,
+      //       contentPreview: (e.data as ArtifactContentCache).content?.substring(0, 100),
+      //     })),
+      //   selectionEntries: entries
+      //     .filter((e) => e.cacheType === 'selection')
+      //     .map((e) => ({
+      //       artifactId: e.artifactId,
+      //       data: e.data,
+      //     })),
+      // });
 
       for (const entry of entries) {
         switch (entry.cacheType) {
           case 'selection': {
-            console.log('💾 [ArtifactCache] Loading selection entry to cache:', {
-              artifactId: entry.artifactId,
-              startLine: (entry.data as ArtifactSelectionContext).startLine,
-              endLine: (entry.data as ArtifactSelectionContext).endLine,
-            });
+            // console.log('💾 [ArtifactCache] Loading selection entry to cache:', {
+            //   artifactId: entry.artifactId,
+            //   startLine: (entry.data as ArtifactSelectionContext).startLine,
+            //   endLine: (entry.data as ArtifactSelectionContext).endLine,
+            // });
 
             // CRITICAL: Only set if this artifact ID doesn't already have a selection
             // Database returns entries sorted by updatedAt DESC (newest first)
@@ -960,10 +981,10 @@ export const artifactCache = {
               );
               console.log('✅ [ArtifactCache] Selection cached (NEWEST)');
             } else {
-              console.log(
-                '⏭️ [ArtifactCache] Skipping OLDER selection entry - already have newer version for:',
-                entry.artifactId,
-              );
+              // console.log(
+              //   '⏭️ [ArtifactCache] Skipping OLDER selection entry - already have newer version for:',
+              //   entry.artifactId,
+              // );
             }
             break;
           }
@@ -1013,54 +1034,54 @@ export const artifactCache = {
       }
 
       // COMPREHENSIVE SELECTION CACHE DUMP
-      console.log('📥 [ArtifactCache] Loaded conversation cache from database (FINAL STATE):', {
-        conversationId,
-        entriesCount: entries.length,
-        selectionCacheSize: artifactCache._selectionCache.size,
-        contentCacheSize: artifactCache._contentCache.size,
-        selectionCacheKeys: Array.from(artifactCache._selectionCache.keys()),
-        contentCacheKeys: Array.from(artifactCache._contentCache.keys()),
-      });
+      // console.log('📥 [ArtifactCache] Loaded conversation cache from database (FINAL STATE):', {
+      //   conversationId,
+      //   entriesCount: entries.length,
+      //   selectionCacheSize: artifactCache._selectionCache.size,
+      //   contentCacheSize: artifactCache._contentCache.size,
+      //   selectionCacheKeys: Array.from(artifactCache._selectionCache.keys()),
+      //   contentCacheKeys: Array.from(artifactCache._contentCache.keys()),
+      // });
 
       // Dump ALL content cache entries
-      console.log('🔍🔍🔍 [ArtifactCache] COMPLETE CONTENT CACHE DUMP:');
-      console.log('═'.repeat(80));
+      // console.log('🔍🔍🔍 [ArtifactCache] COMPLETE CONTENT CACHE DUMP:');
+      // console.log('═'.repeat(80));
       const allContent = Array.from(artifactCache._contentCache.entries());
       allContent.forEach(([artifactId, content], idx) => {
-        console.log(`\n📄 Content ${idx + 1}/${allContent.length}:`);
-        console.log(`   Artifact ID: ${artifactId}`);
-        console.log(`   Content Length: ${content.content?.length || 0}`);
-        console.log(`   Content Preview: "${content.content}..."`);
-        console.log(`   Timestamp: ${content.timestamp || 'undefined'}`);
-        console.log(`   Source: ${content.source || 'undefined'}`);
-        console.log(`   Title: ${content.title || 'undefined'}`);
-        console.log(`   Type: ${content.type || 'undefined'}`);
+          // console.log(`\n📄 Content ${idx + 1}/${allContent.length}:`);
+          // console.log(`   Artifact ID: ${artifactId}`);
+          // console.log(`   Content Length: ${content.content?.length || 0}`);
+          // console.log(`   Content Preview: "${content.content}..."`);
+          // console.log(`   Timestamp: ${content.timestamp || 'undefined'}`);
+          // console.log(`   Source: ${content.source || 'undefined'}`);
+          // console.log(`   Title: ${content.title || 'undefined'}`);
+          // console.log(`   Type: ${content.type || 'undefined'}`);
       });
-      console.log('═'.repeat(80));
+      // console.log('═'.repeat(80));
 
       // Dump ALL selection coordinates for debugging
-      console.log('🔍 [ArtifactCache] COMPLETE SELECTION CACHE DUMP:');
-      console.log('═'.repeat(80));
+      // console.log('🔍 [ArtifactCache] COMPLETE SELECTION CACHE DUMP:');
+      // console.log('═'.repeat(80));
       const allSelections = Array.from(artifactCache._selectionCache.entries());
       allSelections.forEach(([artifactId, selection], idx) => {
-        console.log(`\n📍 Selection ${idx + 1}/${allSelections.length}:`);
-        console.log(`   Artifact ID: ${artifactId}`);
-        console.log(`   File Key: ${selection.fileKey}`);
-        console.log(`   Start Line: ${selection.startLine} (0-based)`);
-        console.log(`   End Line: ${selection.endLine} (0-based)`);
-        console.log(`   Start Column: ${selection.startColumn}`);
-        console.log(`   End Column: ${selection.endColumn}`);
-        console.log(
-          `   Original Text: "${selection.originalText?.substring(0, 100)}${selection.originalText && selection.originalText.length > 100 ? '...' : ''}"`,
-        );
-        console.log(
-          `   Updated Text: "${selection.updatedText?.substring(0, 100)}${selection.updatedText && selection.updatedText.length > 100 ? '...' : ''}"`,
-        );
-        console.log(`   Artifact Index: ${selection.artifactIndex ?? 'undefined'}`);
-        console.log(`   Message ID: ${selection.artifactMessageId || 'undefined'}`);
-        console.log(`   Timestamp: ${selection.timestamp || 'undefined'}`);
+        // console.log(`\n📍 Selection ${idx + 1}/${allSelections.length}:`);
+        // console.log(`   Artifact ID: ${artifactId}`);
+        // console.log(`   File Key: ${selection.fileKey}`);
+        // console.log(`   Start Line: ${selection.startLine} (0-based)`);
+        // console.log(`   End Line: ${selection.endLine} (0-based)`);
+        // console.log(`   Start Column: ${selection.startColumn}`);
+        // console.log(`   End Column: ${selection.endColumn}`);
+        // console.log(
+        //   `   Original Text: "${selection.originalText?.substring(0, 100)}${selection.originalText && selection.originalText.length > 100 ? '...' : ''}"`,
+        // );
+        // console.log(
+        //   `   Updated Text: "${selection.updatedText?.substring(0, 100)}${selection.updatedText && selection.updatedText.length > 100 ? '...' : ''}"`,
+        // );
+        // console.log(`   Artifact Index: ${selection.artifactIndex ?? 'undefined'}`);
+        // console.log(`   Message ID: ${selection.artifactMessageId || 'undefined'}`);
+        // console.log(`   Timestamp: ${selection.timestamp || 'undefined'}`);
       });
-      console.log('═'.repeat(80));
+      //console.log('═'.repeat(80));
 
       // Save to localStorage for offline access
       artifactCache._saveToStorage();
@@ -1175,41 +1196,41 @@ export const artifactCache = {
         selection && cached && (selection.timestamp || 0) > (cached.timestamp || 0);
 
       if (cached && cached.content && cached.content.trim() !== '' && !hasNewerSelection) {
-        console.log(
-          '💾 [getDisplayArtifact] CACHE HIT - Returning cached merged content for update artifact:',
-          artifactId,
-          {
-            cachedContentLength: cached.content.length,
-            cachedTimestamp: cached.timestamp,
-            selectionTimestamp: selection?.timestamp || 'none',
-            BENEFIT: 'Skipping merge - using cached result from previous merge',
-            source: 'IndexedDB cache',
-          },
-        );
+        // console.log(
+        //   '💾 [getDisplayArtifact] CACHE HIT - Returning cached merged content for update artifact:',
+        //   artifactId,
+        //   {
+        //     cachedContentLength: cached.content.length,
+        //     cachedTimestamp: cached.timestamp,
+        //     selectionTimestamp: selection?.timestamp || 'none',
+        //     BENEFIT: 'Skipping merge - using cached result from previous merge',
+        //     source: 'IndexedDB cache',
+        //   },
+        // );
         return {
           ...artifact,
           content: cached.content,
           isMerged: true,
         };
       } else {
-        console.log(
-          hasNewerSelection
-            ? '🔄 [getDisplayArtifact] NEWER SELECTION DETECTED - Will recompute merge:'
-            : '❌ [getDisplayArtifact] CACHE MISS - No cached content found for update artifact:',
-          artifactId,
-          {
-            hasCached: !!cached,
-            hasSelection: !!selection,
-            cachedContentLength: cached?.content?.length || 0,
-            cachedTimestamp: cached?.timestamp || 'none',
-            selectionTimestamp: selection?.timestamp || 'none',
-            hasNewerSelection,
-            REASON: hasNewerSelection
-              ? 'Selection saved AFTER last merge - need fresh merge'
-              : 'No cached content available',
-            willComputeMerge: true,
-          },
-        );
+        // console.log(
+        //   hasNewerSelection
+        //     ? '🔄 [getDisplayArtifact] NEWER SELECTION DETECTED - Will recompute merge:'
+        //     : '❌ [getDisplayArtifact] CACHE MISS - No cached content found for update artifact:',
+        //   artifactId,
+        //   {
+        //     hasCached: !!cached,
+        //     hasSelection: !!selection,
+        //     cachedContentLength: cached?.content?.length || 0,
+        //     cachedTimestamp: cached?.timestamp || 'none',
+        //     selectionTimestamp: selection?.timestamp || 'none',
+        //     hasNewerSelection,
+        //     REASON: hasNewerSelection
+        //       ? 'Selection saved AFTER last merge - need fresh merge'
+        //       : 'No cached content available',
+        //     willComputeMerge: true,
+        //   },
+        // );
       }
     }
 
@@ -1217,32 +1238,32 @@ export const artifactCache = {
     // CRITICAL: Only enter this branch if artifactId actually contains "_update"
     if (isActuallyUpdate) {
       // CRITICAL: After page refresh with no cache, we need to recompute merge ONCE
-      console.log(
-        '🔄 [getDisplayArtifact] Update artifact needs merge (cache miss), computing for:',
-        artifactId,
-        {
-          hasIsMergedFlag: artifact.isMerged,
-          isRecentlyUpdated,
-          age: artifact.lastUpdateTime ? Date.now() - artifact.lastUpdateTime : 'unknown',
-          REASON: 'Cache miss - need to recompute merge from base',
-        },
-      );
+      // console.log(
+      //   '🔄 [getDisplayArtifact] Update artifact needs merge (cache miss), computing for:',
+      //   artifactId,
+      //   {
+      //     hasIsMergedFlag: artifact.isMerged,
+      //     isRecentlyUpdated,
+      //     age: artifact.lastUpdateTime ? Date.now() - artifact.lastUpdateTime : 'unknown',
+      //     REASON: 'Cache miss - need to recompute merge from base',
+      //   },
+      // );
 
       const baseArtifact = Object.values(artifacts).find(
         (a) => a && !a.isUpdate && a.identifier === artifact.identifier,
       );
 
       if (baseArtifact) {
-        console.log(
-          '🔴 [ArtifactCache.getDisplayArtifact] Computing merged content (cache miss):',
-          {
-            location: 'ArtifactCache.ts getDisplayArtifact()',
-            reason: 'Cache miss - recomputing merge',
-            baseArtifactId: baseArtifact.id,
-            targetArtifactId: artifactId,
-            baseContentLength: baseArtifact.content?.length,
-          },
-        );
+        // console.log(
+        //   '🔴 [ArtifactCache.getDisplayArtifact] Computing merged content (cache miss):',
+        //   {
+        //     location: 'ArtifactCache.ts getDisplayArtifact()',
+        //     reason: 'Cache miss - recomputing merge',
+        //     baseArtifactId: baseArtifact.id,
+        //     targetArtifactId: artifactId,
+        //     baseContentLength: baseArtifact.content?.length,
+        //   },
+        // );
 
         const mergedContent = applyAllPartialUpdates(
           baseArtifact.content,
@@ -1270,10 +1291,10 @@ export const artifactCache = {
     // PRIORITY 4: Check cache for base artifacts
     const cached = artifactCache.getContent(artifactId);
     if (cached && cached.content) {
-      console.log(
-        '📦 [getDisplayArtifact] Returning cached content for base artifact:',
-        artifactId,
-      );
+      // console.log(
+      //   '📦 [getDisplayArtifact] Returning cached content for base artifact:',
+      //   artifactId,
+      // );
       return {
         ...artifact,
         content: cached.content,

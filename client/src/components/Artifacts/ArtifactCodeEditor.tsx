@@ -65,7 +65,9 @@ const CodeEditor = memo(
     const editorContainerRef = useRef<HTMLDivElement>(null);
     const tooltipRef = useRef<HTMLDivElement>(null);
     const localize = useLocalize();
-    const [_lastEditSource, _setLastEditSource] = useState<'external' | 'undo' | 'redo' | null>(null);
+    const [_lastEditSource, _setLastEditSource] = useState<'external' | 'undo' | 'redo' | null>(
+      null,
+    );
     const [isLocallyEdited, setIsLocallyEdited] = useState(false);
     const allArtifacts = useRecoilValue(artifactsState);
 
@@ -261,7 +263,7 @@ Important: Only include the code that needs to change, not the entire file.`;
 
           if (artifact.content && isNotOriginal && isNotRepeated && artifactIndex != null) {
             setCurrentCodeRef.current(code);
-            
+
             console.log('💾 [ArtifactCodeEditor] Saving artifact edit:', {
               index: artifactIndex,
               messageId: artifact.messageId,
@@ -270,7 +272,7 @@ Important: Only include the code that needs to change, not the entire file.`;
               originalPreview: artifact.content.substring(0, 100),
               updatedPreview: code.substring(0, 100),
             });
-            
+
             editArtifactRef.current.mutate({
               index: artifactIndex,
               messageId: artifact.messageId,
@@ -501,6 +503,7 @@ Important: Only include the code that needs to change, not the entire file.`;
                   artifactId: artifact.id.toLowerCase(),
                   artifactIndex: artifact.index,
                   artifactMessageId: artifact.messageId?.toLowerCase(),
+                  source: 'user', // CRITICAL: Mark as user selection - coordinates are ALWAYS accurate
                 },
                 {
                   conversationId: conversationId || undefined,
@@ -599,6 +602,7 @@ ${currentSelection}
           artifactIndex: artifact.index,
           artifactMessageId: artifact.messageId,
           timestamp: Date.now(),
+          source: 'user' as const, // CRITICAL: Mark as user selection - coordinates are ALWAYS accurate
         };
 
         // Cache the selection context if this is an update request
@@ -723,7 +727,8 @@ ${currentSelection}
 
       const isNotOriginal = currentCode && currentCode.trim() !== artifact.content.trim();
       const isNotRepeated =
-        currentUpdate == null || (currentCode != null && currentCode.trim() !== currentUpdate.trim());
+        currentUpdate == null ||
+        (currentCode != null && currentCode.trim() !== currentUpdate.trim());
 
       if (isNotOriginal && isNotRepeated) {
         setCurrentCode(currentCode);

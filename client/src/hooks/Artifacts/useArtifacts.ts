@@ -1,6 +1,6 @@
 import { useMemo, useState, useEffect, useRef, useCallback } from 'react';
 import { Constants } from 'librechat-data-provider';
-import { useRecoilState, useRecoilValue, useResetRecoilState } from 'recoil';
+import { useRecoilState, useResetRecoilState } from 'recoil';
 import { useLocation } from 'react-router-dom';
 import { useArtifactsContext } from '~/Providers';
 import { logger } from '~/utils';
@@ -12,19 +12,35 @@ import {
   saveArtifactsToStorage,
   loadArtifactsFromStorage,
 } from '~/store/artifacts';
-import { atom, AtomOptions } from 'recoil';
+import { atom, AtomOptions, RecoilState } from 'recoil';
 
-const atomRegistry = new Map();
+// Extend Window interface to include our atom registry
+declare global {
+  interface Window {
+    __LIBRECHAT_ATOM_REGISTRY__?: Map<string, RecoilState<any>>;
+  }
+}
+
+// Use a global registry to prevent duplicate atoms across HMR reloads
+if (!window.__LIBRECHAT_ATOM_REGISTRY__) {
+  window.__LIBRECHAT_ATOM_REGISTRY__ = new Map();
+}
+
 /**
  * Creates an atom with the given key only if it hasn't been created before
+ * This prevents duplicate atom errors during hot module replacement
  */
-function createUniqueAtom<T>(options: AtomOptions<T>) {
-  if (atomRegistry.has(options.key)) {
+function createUniqueAtom<T>(options: AtomOptions<T>): RecoilState<T> {
+  const registry = window.__LIBRECHAT_ATOM_REGISTRY__;
+  if (!registry) {
+    throw new Error('Atom registry not initialized');
+  }
+  if (registry.has(options.key)) {
     // Return existing atom instead of creating a new one
-    return atomRegistry.get(options.key);
+    return registry.get(options.key) as RecoilState<T>;
   }
   const newAtom = atom(options);
-  atomRegistry.set(options.key, newAtom);
+  registry.set(options.key, newAtom);
   return newAtom;
 }
 
@@ -540,7 +556,7 @@ export default function useArtifacts() {
   }, [latestMessageText, currentArtifactId, setRefreshTrigger, currentArtifact]);
 
   const currentIndex = orderedArtifactIds.indexOf(currentArtifactId ?? '');
-  const cycleArtifact = (direction: 'next' | 'prev') => {
+  const _cycleArtifact = (direction: 'next' | 'prev') => {
     let newIndex: number;
     if (direction === 'next') {
       newIndex = (currentIndex + 1) % orderedArtifactIds.length;

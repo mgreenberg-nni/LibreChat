@@ -61,8 +61,11 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
         const artifactsByIdentifier = new Map();
 
         allArtifactsFromConversation.forEach((artifact) => {
-          const baseIdentifier =
-            artifact.identifier?.replace(/-updated-\d+$/, '') || artifact.identifier;
+          // Get the base identifier by using the artifact.identifier field
+          // For updates, artifact.identifier contains the original base identifier
+          // For base artifacts, artifact.identifier is the base identifier
+          const baseIdentifier = artifact.identifier || artifact.id;
+          
           if (!artifactsByIdentifier.has(baseIdentifier)) {
             artifactsByIdentifier.set(baseIdentifier, []);
           }
@@ -72,8 +75,13 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
         // Keep BOTH original and updated artifacts for each base identifier
         const preservedArtifacts: any[] = [];
         artifactsByIdentifier.forEach((artifacts) => {
-          // Sort by update time
+          // Sort by index (version number) to maintain chronological order
           const sortedArtifacts = artifacts.sort((a: any, b: any) => {
+            // If both have index, sort by index (lower index = earlier version)
+            if (typeof a.index === 'number' && typeof b.index === 'number') {
+              return a.index - b.index;
+            }
+            // Fallback to time-based sorting
             const timeA = a.lastUpdateTime || 0;
             const timeB = b.lastUpdateTime || 0;
             return timeA - timeB; // Oldest first

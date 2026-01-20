@@ -45,8 +45,19 @@ export default function ArtifactTabs({
   const [_cacheHydrated, _setCacheHydrated] = useState(false);
   const [isInitialLoad, setIsInitialLoad] = useState(true); // Track if this is initial load/refresh
 
-  // Get the artifact from state, or use the passed prop
-  const stateArtifact = _artifacts?.[artifact.id] ?? artifact;
+  // CRITICAL: ALWAYS get artifact from state, not from prop
+  // The prop may contain SNIPPET content, but state has the correct MERGED content
+  const stateArtifact = _artifacts?.[artifact.id];
+  
+  // FALLBACK: If not in state, use prop (for initial render before state is populated)
+  if (!stateArtifact) {
+    console.warn('⚠️ [ArtifactTabs] Artifact not in state yet - using prop as fallback:', {
+      artifactId: artifact.id,
+      propContent: artifact.content?.substring(0, 100),
+      NOTE: 'This should only happen during initial render',
+    });
+  }
+  const finalArtifact = stateArtifact ?? artifact;
 
   // Check if message is streaming (compute early to use in useMemo)
   // A message is streaming ONLY if explicitly marked as unfinished
@@ -79,54 +90,50 @@ export default function ArtifactTabs({
 
   const mergedArtifact = React.useMemo(() => {
     console.log('🔍 [mergedArtifact useMemo] Entry:', {
-      stateArtifactId: stateArtifact?.id,
-      stateArtifactIsUpdate: stateArtifact?.isUpdate,
-      stateArtifactIdentifier: stateArtifact?.identifier,
-      stateArtifactContentLength: stateArtifact?.content?.length,
+      finalArtifactId: finalArtifact?.id,
+      finalArtifactIsUpdate: finalArtifact?.isUpdate,
+      finalArtifactIdentifier: finalArtifact?.identifier,
+      finalArtifactContentLength: finalArtifact?.content?.length,
       lastComputedId: lastComputedIdRef.current,
       hasLastMergedResult: !!lastMergedResultRef.current,
       isMessageStreaming,
       streamingCompleteTrigger, // Used to force re-merge when streaming completes
     });
 
-    // CRITICAL: During streaming, skip ALL merge logic and return stateArtifact directly
+    // CRITICAL: During streaming, skip ALL merge logic and return finalArtifact directly
     // Each streaming chunk contains the FULL content up to that point (not a diff)
     // Merging during streaming causes duplication/stacking
     if (isMessageStreaming || isSubmitting) {
-      console.log('🌊 [mergedArtifact] STREAMING IN PROGRESS - returning raw stateArtifact WITHOUT merge', {
-        artifactId: stateArtifact?.id,
-        isMessageStreaming,
-        isSubmitting,
-        contentLength: stateArtifact?.content?.length,
-      });
+      console.log(
+        '🌊 [mergedArtifact] STREAMING IN PROGRESS - returning raw finalArtifact WITHOUT merge',
+        {
+          artifactId: finalArtifact?.id,
+          isMessageStreaming,
+          isSubmitting,
+          contentLength: finalArtifact?.content?.length,
+        },
+      );
       // Return raw artifact content during streaming - no merge, no cache
-      return stateArtifact;
+      return finalArtifact;
     }
 
-    // CRITICAL: Only recompute if artifact ID actually changed
-    // Use cache if same artifact and we have a previous result
-    if (stateArtifact?.id === lastComputedIdRef.current && lastMergedResultRef.current) {
-      console.log('✅ [mergedArtifact] Returning cached result for:', stateArtifact?.id);
-      return lastMergedResultRef.current;
-    }
-
-    if (!stateArtifact || !_artifacts) {
-      console.log('⚠️ [mergedArtifact] No stateArtifact or _artifacts');
-      return stateArtifact;
+    if (!finalArtifact || !_artifacts) {
+      console.log('⚠️ [mergedArtifact] No finalArtifact or _artifacts');
+      return finalArtifact;
     }
 
     //if (!latestMessage?.content || !latestMessage.messageId) return;
     // If this is an update artifact, we need to merge all updates up to this point
-    if (stateArtifact.isUpdate) {
+    if (finalArtifact.isUpdate) {
       console.log('🔄 [mergedArtifact] This is an UPDATE artifact, need to merge');
       // CRITICAL: Update artifacts already have the SAME identifier as their base
       // Don't split it - just use it directly (splitting would break identifiers with underscores)
-      const baseIdentifier = stateArtifact.identifier;
+      const baseIdentifier = finalArtifact.identifier;
 
       // CRITICAL FIX: Find the MOST RECENT artifact (could be previous update or base)
       // This allows incremental merging instead of always going back to original base
       const currentUpdateIndex =
-        stateArtifact.index ?? parseInt(stateArtifact.id?.match(/_update(\d+)_/)?.[1] || '0', 10);
+        finalArtifact.index ?? parseInt(finalArtifact.id?.match(/_update(\d+)_/)?.[1] || '0', 10);
 
       // Get all artifacts with same identifier, sorted by index/time
       const relatedArtifacts = _artifacts
@@ -138,8 +145,8 @@ export default function ArtifactTabs({
               return _indexB - _indexA; // Descending: newest first
             })
         : [];
-      console.log("relatedArtifacts:", { relatedArtifacts });
-      console.log("_artifacts:", { _artifacts });
+      console.log('relatedArtifacts:', { relatedArtifacts });
+      console.log('_artifacts:', { _artifacts });
       // Find the most recent artifact BEFORE this one (highest index less than current)
       // This could be update(N-1) or the base artifact
       const previousArtifact = relatedArtifacts.find((a) => {
@@ -172,7 +179,7 @@ export default function ArtifactTabs({
           location: 'ArtifactTabs.tsx line ~120 - Tab Display',
           reason: 'Displaying merged content in tab',
           baseArtifactId: originalArtifact.id,
-          targetArtifactId: stateArtifact.id,
+          targetArtifactId: finalArtifact.id,
           baseContentLength: originalArtifact.content.length,
           allArtifactsCount: _artifacts ? Object.keys(_artifacts).length : 0,
           isStreaming: isInitialLoad || !!isMessageStreaming,
@@ -183,13 +190,13 @@ export default function ArtifactTabs({
           STACK_TRACE: new Error().stack?.split('\n').slice(1, 5).join('\n'),
         });
 
-        console.log("previousArtifact.content:", {
+        console.log('previousArtifact.content:', {
           length: originalArtifact.content?.length,
           preview: originalArtifact.content?.substring(0, 200),
         });
-        console.log("stateArtifact.content:", {
-          length: stateArtifact.content?.length,
-          preview: stateArtifact.content?.substring(0, 200),
+        console.log('finalArtifact.content:', {
+          length: finalArtifact.content?.length,
+          preview: finalArtifact.content?.substring(0, 200),
         });
 
         // CRITICAL: Get the LAST MERGED content to merge with
@@ -225,26 +232,47 @@ export default function ArtifactTabs({
           preview: baseContentForMerge,
         });
 
-        // Now apply THIS update to the base content (which could be cached previous merged result)
-        const mergedContent = applyPartialUpdate(
-          baseContentForMerge, // ✅ Use cached previous merged result OR base
-          stateArtifact.content ?? '', // New update snippet
-          stateArtifact.id,
-          Object.keys(_artifacts).length,
-          _artifacts,
-        );
+        // CRITICAL FIX: Check if this artifact already has merged content in cache
+        // If it does, DON'T merge again - just use the cached result
+        // This prevents double merging (once in Artifact.tsx, once here)
+        const cachedMerged = artifactCache.getContent(finalArtifact.id);
+        let mergedContent: string;
+        
+        if (cachedMerged && cachedMerged.content && cachedMerged.content.trim() !== '') {
+          console.log('✅ [ArtifactTabs] Using CACHED merged content (already merged):', {
+            artifactId: finalArtifact.id,
+            cachedLength: cachedMerged.content.length,
+            SKIPPING_MERGE: 'Artifact.tsx already merged this - preventing double merge',
+          });
+          mergedContent = cachedMerged.content;
+        } else {
+          console.log('⚠️ [ArtifactTabs] No cached content - performing merge:', {
+            artifactId: finalArtifact.id,
+            REASON: 'First time displaying or cache miss',
+          });
+          
+          // Only merge if we don't have cached content
+          mergedContent = applyPartialUpdate(
+            baseContentForMerge, // Use previous merged result OR base
+            finalArtifact.content ?? '', // New update snippet
+            finalArtifact.id,
+            Object.keys(_artifacts).length,
+            _artifacts,
+          );
+        }
 
-        console.log('✅ [mergedArtifact] applyAllPartialUpdates returned:', {
+        console.log('✅ [mergedArtifact] Final merged content:', {
           mergedContentLength: mergedContent?.length,
           mergedContentPreview: mergedContent?.substring(0, 200),
           isEmptyOrOriginal: mergedContent === originalArtifact.content,
+          source: cachedMerged ? 'CACHE' : 'NEW_MERGE',
         });
 
         const result = {
-          ...stateArtifact,
+          ...finalArtifact,
           content: mergedContent,
         };
-        lastComputedIdRef.current = stateArtifact.id;
+        lastComputedIdRef.current = finalArtifact.id;
         lastMergedResultRef.current = result;
 
         // CRITICAL: Set isInitialLoad to false after first successful merge
@@ -263,11 +291,11 @@ export default function ArtifactTabs({
     }
 
     // If it's not an update or we couldn't find the base, return as-is
-    console.log('⏭️ [mergedArtifact] Returning stateArtifact as-is');
-    return stateArtifact;
+    console.log('⏭️ [mergedArtifact] Returning finalArtifact as-is');
+    return finalArtifact;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
-    stateArtifact?.id, // Only depend on ID, not entire object
+    finalArtifact?.id, // Only depend on ID, not entire object
     isMessageStreaming,
     _artifacts,
     isInitialLoad,
@@ -402,7 +430,6 @@ export default function ArtifactTabs({
     [cacheInitialized],
   );
 
-
   useEffect(() => {
     if (artifact.id !== lastIdRef.current) {
       setCurrentCode(undefined);
@@ -423,13 +450,13 @@ export default function ArtifactTabs({
     hydrateCache();
   }, [artifact?.id]);
   // Reload preview when artifact content changes
-  const [previewKey, setPreviewKey] = useState(0);
+  const [_previewKey, _setPreviewKey] = useState(0);
   const [_codeEditorKey, setCodeEditorKey] = useState(0);
   const lastPreviewIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (mergedArtifact && mergedArtifact.content) {
-      setPreviewKey((prev) => prev + 1);
+      _setPreviewKey((prev) => prev + 1);
       setCodeEditorKey((prev) => prev + 1);
       lastPreviewIdRef.current = mergedArtifact.id;
       setCurrentCode(mergedArtifact.content);
@@ -506,10 +533,10 @@ export default function ArtifactTabs({
   }, [mergedArtifact, setCurrentCode, currentCode]);
 
   const { submitMessage } = useSubmitMessage();
-  
+
   // CRITICAL: Only call getDisplayArtifact when NOT streaming
   // During streaming, use the artifact as-is to prevent rendering incomplete/duplicate content
-  const displayArtifact = isMessageStreaming 
+  const displayArtifact = isMessageStreaming
     ? artifact
     : artifactCache.getDisplayArtifact(artifact.id, _artifacts || undefined) || artifact;
 
@@ -519,13 +546,13 @@ export default function ArtifactTabs({
   // HOWEVER: During streaming and normal operation, use mergedArtifact.content directly
   const content = mergedArtifact?.content ?? displayArtifact?.content ?? '';
 
-  console.log('🎨 [ArtifactTabs] Content source selection:', {
-    mergedArtifactContent: mergedArtifact?.content?.length || 0,
-    displayArtifactContent: displayArtifact?.content?.length || 0,
-    finalContentLength: content?.length || 0,
-    usingMergedArtifact: content === mergedArtifact?.content,
-    usingDisplayArtifact: content === displayArtifact?.content,
-  });
+  // console.log('🎨 [ArtifactTabs] Content source selection:', {
+  //   mergedArtifactContent: mergedArtifact?.content?.length || 0,
+  //   displayArtifactContent: displayArtifact?.content?.length || 0,
+  //   finalContentLength: content?.length || 0,
+  //   usingMergedArtifact: content === mergedArtifact?.content,
+  //   usingDisplayArtifact: content === displayArtifact?.content,
+  // });
 
   const props = useArtifactProps({ artifact: displayArtifact });
   const files = { ...props.files };
@@ -539,7 +566,6 @@ export default function ArtifactTabs({
   }
   const contentRef = useRef<HTMLDivElement>(null);
   useAutoScroll({ ref: contentRef, content, isSubmitting });
-
 
   // Helper function to get language from artifact type
   const getLanguageFromType = (type?: string): string => {

@@ -5,7 +5,7 @@ import { useLocation } from 'react-router-dom';
 import type { Pluggable } from 'unified';
 import type { Artifact } from '~/common';
 import { useMessageContext, useArtifactContext, useArtifactsContext } from '~/Providers';
-import { logger, extractNodes, extractContent, isArtifactRoute } from '~/utils';
+import { extractNodes, extractContent } from '~/utils';
 import { artifactsState } from '~/store/artifacts';
 import ArtifactButton from './ArtifactButton';
 import { artifactCache } from './ArtifactCache';
@@ -134,15 +134,39 @@ export const artifactPlugin: Pluggable = () => {
           }
         }
         if (codeBlock) {
-          // CRITICAL: DO NOT save to cache here during plugin processing
-          // The plugin runs on EVERY streaming chunk, causing duplicates
-          // Instead, attach the code to node.data for the component to handle
-          // The component will save to cache only when streaming completes (isSubmitting === false)
-          if (!node.data) {
-            node.data = {};
+          // CRITICAL FIX: Only log/store code if it's LONGER than previously stored
+          // During streaming, the plugin runs MULTIPLE TIMES on the SAME artifact
+          // We only want to update when we receive MORE content, not re-process the same content
+          const previousCode = node.data?.extractedCode || '';
+          const isNewOrLonger = codeBlock.length > previousCode.length;
+          
+          if (isNewOrLonger) {
+            console.log('🔍 [REMARK PLUGIN] Extracted LONGER code from markdown AST:', {
+              identifier: extractedAttributes.identifier,
+              previousLength: previousCode.length,
+              newLength: codeBlock.length,
+              codePreview: codeBlock.substring(0, 200),
+              codeLines: codeBlock.split('\n').length,
+              STREAMING: 'Content grew - this is a new streaming chunk',
+            });
+            
+            // CRITICAL: DO NOT save to cache here during plugin processing
+            // The plugin runs on EVERY streaming chunk, causing duplicates
+            // Instead, attach the code to node.data for the component to handle
+            // The component will save to cache only when streaming completes (isSubmitting === false)
+            if (!node.data) {
+              node.data = {};
+            }
+            node.data.extractedCode = codeBlock;
+            node.data.extractedAttributes = extractedAttributes;
+          } else {
+            console.log('⏭️ [REMARK PLUGIN] SKIPPING - code unchanged or shorter (re-render):', {
+              identifier: extractedAttributes.identifier,
+              previousLength: previousCode.length,
+              currentLength: codeBlock.length,
+              REASON: 'Plugin ran again but content is same - skip duplicate processing',
+            });
           }
-          node.data.extractedCode = codeBlock;
-          node.data.extractedAttributes = extractedAttributes;
         }
       }
 
@@ -199,6 +223,7 @@ export function Artifact({
   const setArtifactsVisible = useSetRecoilState(store.artifactsVisibility);
   const lastUpdateKey = useRef<string | null>(null);
   const lastContent = useRef<string | null>(null);
+  const lastSnippet = useRef<string | null>(null); // Track the SNIPPET (not merged content)
   const _lastProcessedContentHash = useRef<string | null>(null); // Track processed content by hash
   const [_refreshTrigger, _setRefreshTrigger] = useRecoilState(artifactRefreshTriggerState);
 
@@ -415,11 +440,11 @@ export function Artifact({
             const pendingSelection = JSON.parse(pendingSelectionData);
             const messageId = pendingSelectionKey.replace('selection_pending_', '');
 
-            console.log('📍 [Artifact] Processing pending selection:', {
-              messageId,
-              selectionContext: pendingSelection,
-              SOURCE: 'sessionStorage (from :::selection::: directive)',
-            });
+            // console.log('📍 [Artifact] Processing pending selection:', {
+            //   messageId,
+            //   selectionContext: pendingSelection,
+            //   SOURCE: 'sessionStorage (from :::selection::: directive)',
+            // });
 
             // Find the corresponding update artifact for this messageId
             const matchingArtifacts = _artifacts
@@ -507,10 +532,10 @@ export function Artifact({
                 });
               }
             } else {
-              console.warn('⚠️ [Artifact] No matching update artifact found for selection:', {
-                messageId,
-                willRetryLater: 'Selection remains in sessionStorage',
-              });
+              // console.warn('⚠️ [Artifact] No matching update artifact found for selection:', {
+              //   messageId,
+              //   willRetryLater: 'Selection remains in sessionStorage',
+              // });
             }
           } catch (error) {
             console.error('❌ [Artifact] Failed to parse pending selection:', error);
@@ -519,8 +544,6 @@ export function Artifact({
 
         // NOW process content updates AFTER selections are saved
         if (pendingCacheUpdates.current.size > 0) {
-          const artifactsToUpdate: Record<string, any> = {};
-
           pendingCacheUpdates.current.forEach((update, artifactId) => {
             console.log('💾 [Artifact] Saving pending content update to cache:', artifactId, {
               conversationId: update.conversationId,
@@ -544,48 +567,19 @@ export function Artifact({
             });
 
             console.log('✅ [Artifact] Content cache save completed for:', artifactId);
-
-            // CRITICAL FIX: Also prepare to update the artifact in Recoil state
-            // This ensures the state has the FULL merged content, not just the snippet
-            artifactsToUpdate[artifactId] = {
-              content: update.content,
-              isMerged: true,
-            };
           });
 
           // Clear the pending updates
           pendingCacheUpdates.current.clear();
           console.log('🧹 [Artifact] Cleared pending cache updates');
 
-          // CRITICAL FIX: Update all artifacts in Recoil state with full merged content
-          // This happens AFTER streaming completes, replacing snippets with full content
-          if (Object.keys(artifactsToUpdate).length > 0) {
-            setArtifacts((prevArtifacts) => {
-              const updatedArtifacts = { ...prevArtifacts };
-
-              Object.keys(artifactsToUpdate).forEach((artifactId) => {
-                const existingArtifact = updatedArtifacts[artifactId];
-                if (existingArtifact) {
-                  updatedArtifacts[artifactId] = {
-                    ...existingArtifact,
-                    content: artifactsToUpdate[artifactId].content, // Full merged content
-                    isMerged: artifactsToUpdate[artifactId].isMerged,
-                    lastUpdateTime: Date.now(),
-                  };
-
-                  console.log('✅ [Artifact] Updated state with FULL merged content:', artifactId, {
-                    previousContentLength: existingArtifact.content?.length || 0,
-                    newContentLength: artifactsToUpdate[artifactId].content?.length || 0,
-                    CRITICAL: 'Replaced snippet with full merged content in state',
-                  });
-                }
-              });
-
-              return updatedArtifacts;
-            });
-
-            console.log('✅✅✅ [Artifact] ALL artifacts updated in state with full content');
-          }
+          // VERSIONING FIX: Do NOT update _artifacts state with merged content
+          // The cache already has the merged content for display purposes
+          // The _artifacts state MUST maintain original snippets for historical versioning
+          // Each button in chat history needs to show its own version, not the merged result
+          console.log(
+            '✅ [Artifact] Cache updated with merged content, preserving original snippets in state',
+          );
         }
 
         // CRITICAL: Flush any pending database syncs immediately after streaming completes
@@ -601,72 +595,70 @@ export function Artifact({
   }, [artifactsContext.isSubmitting, conversationId, setArtifacts, _artifacts]); // Changed dependency from isStreaming to isSubmitting
 
   const updateArtifact = useCallback(() => {
-    // 🔍 DEBUG: Log RAW incoming data BEFORE any processing
+    // CRITICAL FIX: Extract content first to check for duplicates
+    let content = '';
+    
+    if ((node as any)?.data?.extractedCode) {
+      content = (node as any).data.extractedCode;
+    } else {
+      content = extractContent(props.children);
+    }
+    
+    // CRITICAL DEDUPLICATION: During streaming, content GROWS character by character
+    // We should ONLY process when content is LONGER than before, not on every char
+    // BUT we also need to handle the FINAL complete snippet after streaming ends
+    if (content && lastSnippet.current) {
+      // Check if this is just a re-render with EXACT SAME content
+      if (content === lastSnippet.current) {
+        console.log('⏭️ SKIPPING - exact same snippet (React re-render):', {
+          length: content.length,
+          preview: content.substring(0, 100),
+          PREVENTED: 'Duplicate merge - already processed this exact snippet',
+        });
+        return;
+      }
+      
+      // CRITICAL: During streaming, skip if content is SHORTER or SAME LENGTH
+      // This means the plugin is re-running but hasn't received new chars yet
+      if (content.length <= lastSnippet.current.length) {
+        console.log('⏭️ SKIPPING - content not longer (streaming chunk delay):', {
+          currentLength: content.length,
+          lastLength: lastSnippet.current.length,
+          PREVENTED: 'Waiting for more streaming content before re-processing',
+        });
+        return;
+      }
+      
+      // ADDITIONAL CHECK: If content is just 1-2 chars longer, it might be too small to re-merge
+      // Wait for at least 5 new characters before triggering another merge
+      // This reduces merge frequency during streaming
+      const lengthDiff = content.length - lastSnippet.current.length;
+      if (lengthDiff < 5 && artifactsContext?.isSubmitting) {
+        console.log('⏭️ SKIPPING - not enough new content yet (batching):', {
+          newChars: lengthDiff,
+          threshold: 5,
+          REASON: 'Batching small streaming chunks to reduce merge frequency',
+        });
+        return;
+      }
+    }
+
+    // CRITICAL FIX: Try to get content from node.data first (set by plugin)
+    // The plugin extracts code during markdown processing and stores it in node.data
+    let finalContent = content;
+
+    // 🔍 DEBUG: Log RAW incoming data AFTER deduplication check
     console.log('═══════════════════════════════════════════════════════');
     console.log('🎯 [updateArtifact] ENTRY - RAW INCOMING DATA:', {
       timestamp: new Date().toISOString(),
       messageId,
-      nodeType: (node as any)?.type,
-      hasNodeData: !!(node as any)?.data,
-      hasExtractedCode: !!(node as any)?.data?.extractedCode,
-      extractedCodeLength: (node as any)?.data?.extractedCode?.length || 0,
-      extractedCodePreview: (node as any)?.data?.extractedCode?.substring(0, 300) || 'NONE',
-      propsChildrenType: typeof props.children,
+      contentLength: content.length,
+      contentPreview: content.substring(0, 300),
+      lastSnippetLength: lastSnippet.current?.length || 0,
+      isNewContent: content !== lastSnippet.current,
       isStreaming: artifactsContext?.isSubmitting,
     });
     console.log('═══════════════════════════════════════════════════════');
-
-    // console.log('🎯🎯🎯 [ENTRY] updateArtifact called - START OF FUNCTION', {
-    //   messageId,
-    //   timestamp: new Date().toISOString(),
-    //   nodeType: (node as any).type,
-    //   hasNodeData: !!(node as any)?.data,
-    //   hasExtractedCode: !!(node as any)?.data?.extractedCode,
-    // });
-
-    // CRITICAL FIX: Try to get content from node.data first (set by plugin)
-    // The plugin extracts code during markdown processing and stores it in node.data
-    let content = '';
-
-    // Strategy 1: Check if plugin extracted code for us
-    if ((node as any)?.data?.extractedCode) {
-      const rawContent = (node as any).data.extractedCode;
-
-      // CRITICAL: Validate that extracted content is clean (no garbage text)
-      // Check for obvious corruption patterns:
-      // 1. Standalone CSS properties like "font-family:" without a selector
-      // 2. Partial sentences like "pf chanigng the font"
-      // 3. Text fragments that don't belong in code
-      const hasStandaloneCSSProperty = /^[a-z-]+:\s*$/m.test(rawContent);
-      const hasPartialText = /^[a-z]{1,3}\s+[a-z]+/m.test(rawContent);
-
-      if (hasStandaloneCSSProperty || hasPartialText) {
-        console.error('🚨 CORRUPTED CONTENT DETECTED - Extracted code contains garbage!', {
-          hasStandaloneCSSProperty,
-          hasPartialText,
-          contentPreview: rawContent.substring(0, 300),
-          REFUSING_TO_USE: true,
-        });
-
-        // Fall back to extracting from code block instead
-        console.warn('⚠️ Falling back to code block extraction...');
-        content = ''; // Clear content to trigger fallback
-      } else {
-        content = rawContent;
-        console.log('✅ Using code from node.data.extractedCode:', {
-          contentLength: content.length,
-          contentPreview: content.substring(0, 200),
-        });
-      }
-    }
-
-    // Last resort fallback
-    content = extractContent(props.children);
-    console.warn(
-      '⚠️ No code block found, using extractContent (may cause duplication):',
-      content.length,
-      'chars',
-    );
 
     // Skip if still no content
     if (!content || content.trim() === '') {
@@ -727,18 +719,35 @@ export function Artifact({
         : 'Regular <artifact> tag - will REPLACE content, not merge',
     });
 
-    let finalContent = content;
-
     if (shouldUpdate) {
-      // Find the existing original artifact with matching identifier
-      const existingArtifact = Object.values(_artifacts || {}).find(
-        (a) =>
-          a &&
-          typeof a.identifier === 'string' &&
-          (a.identifier === identifier || a.identifier.startsWith(identifier)),
+      // CRITICAL FIX: Use exact match first, then strict prefix for updates only
+      // This prevents matching wrong artifacts with similar identifiers
+      let existingArtifact = Object.values(_artifacts || {}).find(
+        (a) => a && a.identifier === identifier,
       );
 
-      console.log('🔍 Search result for existing artifact:', existingArtifact);
+      // Fallback: Allow prefix match ONLY for update chain artifacts (identifier-update-N pattern)
+      if (!existingArtifact) {
+        existingArtifact = Object.values(_artifacts || {}).find(
+          (a) =>
+            a &&
+            typeof a.identifier === 'string' &&
+            a.identifier.startsWith(identifier + '-update-'),
+        );
+      }
+
+      console.log('🔍 [Artifact Matching] Search result:', {
+        searchIdentifier: identifier,
+        foundIdentifier: existingArtifact?.identifier,
+        isExactMatch: existingArtifact?.identifier === identifier,
+        matchType:
+          existingArtifact?.identifier === identifier
+            ? 'EXACT'
+            : existingArtifact
+              ? 'PREFIX (update chain)'
+              : 'NONE',
+        foundArtifact: existingArtifact,
+      });
 
       if (existingArtifact) {
         // console.log('✅ Found existing artifact to update:', {
@@ -748,139 +757,125 @@ export function Artifact({
         //   isUpdate: existingArtifact.isUpdate,
         //   contentPreview: existingArtifact.content?.substring(0, 100),
         // });
+        // Find all artifacts that EXACTLY match OR are part of the update chain
         const matchingArtifacts = Object.values(_artifacts || {}).filter(
           (a) =>
             a &&
             typeof a.identifier === 'string' &&
-            (a.identifier === identifier || a.identifier.startsWith(identifier)),
+            (a.identifier === identifier || a.identifier.startsWith(identifier + '-update-')),
         );
+
+        console.log('📋 [Matching Artifacts] Found for update chain:', {
+          searchIdentifier: identifier,
+          foundCount: matchingArtifacts.length,
+          identifiers: matchingArtifacts.map((a) => a?.identifier),
+          types: matchingArtifacts.map((a) => (a?.isUpdate ? 'UPDATE' : 'BASE')),
+        });
 
         // Sort by lastUpdateTime to find the most recent
         matchingArtifacts.sort((a, b) => (b?.lastUpdateTime || 0) - (a?.lastUpdateTime || 0));
 
-        // CRITICAL: Use the MOST RECENT artifact (which could be an update) as the base for merging
-        // This allows updates to build on each other: Update1 builds on Update0, Update2 builds on Update1
-        const mostRecentArtifact = matchingArtifacts[0] || existingArtifact;
+        // CRITICAL: ALWAYS use the ORIGINAL base artifact (not an update) for merging
+        // Never use previous update's merged content - that causes recursive duplication
         const baseArtifact = matchingArtifacts.find((a) => a && !a.isUpdate) || existingArtifact;
 
-        // CRITICAL FIX: Use CACHED merged content from previous update if available
-        // This ensures we're building on the FULL artifact, not just the update snippet
+        // CRITICAL FIX: ALWAYS use the ORIGINAL base artifact content for merging
+        // Never use previous update's merged content - that causes recursive duplication
         let baseContent = '';
 
-        if (mostRecentArtifact?.isUpdate) {
-          // Try to get the cached merged content from the previous update
-          const cachedPreviousUpdate = artifactCache.getContent(mostRecentArtifact.id);
-
-          if (cachedPreviousUpdate?.content && cachedPreviousUpdate.content.trim() !== '') {
-            baseContent = cachedPreviousUpdate.content;
-            
-            // CRITICAL: Detect and fix content duplication in cached content (works for ANY file type)
-            // Strategy: Look for repeated patterns in the first 500 chars
-            const sampleSize = Math.min(500, Math.floor(baseContent.length / 3));
-            const firstChunk = baseContent.substring(0, sampleSize);
-            const isDuplicated = baseContent.indexOf(firstChunk, sampleSize) !== -1;
-            
-            if (isDuplicated) {
-              // Find where the duplication starts
-              const duplicateStartIndex = baseContent.indexOf(firstChunk, sampleSize);
-              
-              console.error('🚨🚨🚨 [DUPLICATION DETECTED] Cached content has duplicated sections!', {
-                previousUpdateId: mostRecentArtifact.id,
-                contentLength: baseContent.length,
-                duplicateStartsAt: duplicateStartIndex,
-                sampleSize,
-                contentPreview: baseContent.substring(0, 300),
-                FIXING: 'Extracting first occurrence only (before duplication)',
-              });
-              
-              // Extract only the first occurrence (before the duplicate starts)
-              baseContent = baseContent.substring(0, duplicateStartIndex);
-              
-              console.log('✅ Fixed duplication - using first section only:', {
-                newLength: baseContent.length,
-                newPreview: baseContent.substring(0, 150),
-                removedBytes: cachedPreviousUpdate.content.length - baseContent.length,
-              });
-            }
-            
-            console.log('✅ [CHAIN UPDATES] Using CACHED merged content from previous update:', {
-              previousUpdateId: mostRecentArtifact.id,
-              cachedContentLength: baseContent.length,
-              cachedContentPreview: baseContent.substring(0, 150),
-              isDuplicated,
-              SOURCE: 'ArtifactCache - full merged result from previous update',
-              CRITICAL: 'Building on complete artifact, not snippet',
-            });
-          } else {
-            // Fallback: use raw content from previous update (might be snippet only)
-            baseContent = mostRecentArtifact.content || baseArtifact?.content || '';
-            console.warn(
-              '⚠️ [CHAIN UPDATES] No cached content - using raw previous update content:',
-              {
-                previousUpdateId: mostRecentArtifact.id,
-                rawContentLength: baseContent.length,
-                WARNING: 'May be snippet only, not full artifact',
-              },
-            );
-          }
+        if (baseArtifact && !baseArtifact.isUpdate) {
+          baseContent = baseArtifact.content || '';
+          console.log('✅ [Artifact Update] Using ORIGINAL base artifact content for merge:', {
+            baseArtifactId: baseArtifact.id,
+            contentLength: baseContent.length,
+            contentPreview: baseContent.substring(0, 150),
+            CRITICAL:
+              'Always merge update snippets with ORIGINAL base, never with previous merged updates',
+          });
         } else {
-          // Base artifact - use its content directly
-          baseContent = mostRecentArtifact?.content || existingArtifact.content || '';
-          console.log('ℹ️ [CHAIN UPDATES] Using base artifact content:', {
-            baseArtifactId: mostRecentArtifact?.id,
+          baseContent = existingArtifact.content || '';
+          console.log('⚠️ [Artifact Update] Using existing artifact as base:', {
             contentLength: baseContent.length,
           });
         }
 
-        console.log('🎯 [CHAIN UPDATES] Selected base content for new update:', {
-          mostRecentArtifactId: mostRecentArtifact?.id,
-          mostRecentIsUpdate: mostRecentArtifact?.isUpdate,
+        console.log('🎯 [Artifact Update] Merging update with base:', {
           baseArtifactId: baseArtifact?.id,
           baseContentLength: baseContent.length,
-          baseContentPreview: baseContent.substring(0, 150),
-          usingContent: mostRecentArtifact?.isUpdate
-            ? 'Cached merged result from previous update'
-            : 'Original base artifact',
-          CRITICAL: "Each update builds on the previous update's FULL merged content",
+          updateContentLength: content.length,
+          baseContentPreview: baseContent.substring(0, 100),
+          updateContentPreview: content.substring(0, 100),
         });
 
-        // CRITICAL: Calculate the correct index for this update BEFORE creating the key
-        // Count all existing update artifacts with the same identifier
-        const existingUpdates = _artifacts
+        // CRITICAL FIX: During streaming, check if update artifact for THIS messageId already exists
+        // If it exists AND content unchanged, REUSE existing merged result (skip re-merge)
+        // If content changed OR doesn't exist, perform merge
+        // IMPORTANT: Use findLast() or sort to get the NEWEST update, not the first one!
+        const matchingUpdates = _artifacts
           ? Object.values(_artifacts).filter(
-              (a) => a && a.isUpdate && a.identifier === existingArtifact.identifier,
-            )
-          : [];
-
-        // CRITICAL FIX: Check if an update with this messageId already exists
-        // During streaming, React may re-render multiple times, and we need to ensure
-        // that we use the SAME index if we're updating an existing artifact
-        const existingUpdateForThisMessage = _artifacts
-          ? Object.values(_artifacts).find(
               (a) =>
                 a &&
                 a.isUpdate &&
                 a.identifier === existingArtifact.identifier &&
                 a.messageId === messageId,
             )
-          : null;
+          : [];
+        
+        // Sort by index descending to get the NEWEST update first
+        matchingUpdates.sort((a, b) => (b?.index ?? 0) - (a?.index ?? 0));
+        const existingUpdateForThisMessage = matchingUpdates[0];
 
-        // CRITICAL FIX: Ensure updateIndex is ALWAYS a valid number (0, 1, 2, ...)
-        // If existingUpdateForThisMessage.index is undefined, fallback to existingUpdates.length
+        let updateArtifactKey: string;
         let updateIndex: number;
-        if (
-          existingUpdateForThisMessage &&
-          typeof existingUpdateForThisMessage.index === 'number'
-        ) {
-          updateIndex = existingUpdateForThisMessage.index; // Reuse existing index
-        } else {
-          updateIndex = existingUpdates.length; // New update - use next available index
-        }
+        let shouldSkipMerge = false;
 
-        const updateArtifactKey =
-          `${existingArtifact.identifier}_update${updateIndex}_${type}_${title}`
+        if (existingUpdateForThisMessage) {
+          // REUSE existing key to UPDATE the same artifact during streaming
+          updateArtifactKey = existingUpdateForThisMessage.id;
+          updateIndex = existingUpdateForThisMessage.index ?? 0;
+
+          // CRITICAL: Check if snippet content has changed since last merge
+          // Compare incoming snippet with last snippet (NOT merged content)
+          const snippetUnchanged = lastSnippet.current === content;
+          shouldSkipMerge = snippetUnchanged;
+
+          console.log('♻️ [Artifact Update] REUSING NEWEST update artifact for streaming:', {
+            updateArtifactKey,
+            messageId,
+            existingIndex: updateIndex,
+            totalMatchingUpdates: matchingUpdates.length,
+            allMatchingIndexes: matchingUpdates.map((a) => a?.index),
+            snippetUnchanged,
+            shouldSkipMerge,
+            lastSnippet: lastSnippet.current?.substring(0, 100),
+            currentSnippet: content.substring(0, 100),
+            CRITICAL: snippetUnchanged
+              ? 'Snippet unchanged - will reuse existing merged result'
+              : 'Snippet changed - will re-merge',
+            FIX_APPLIED: 'Now finding NEWEST update by sorting, not first match',
+          });
+        } else {
+          // CREATE NEW artifact - this is a new update prompt
+          const existingUpdates = _artifacts
+            ? Object.values(_artifacts).filter(
+                (a) => a && a.isUpdate && a.identifier === existingArtifact.identifier,
+              )
+            : [];
+
+          updateIndex = existingUpdates.length;
+
+          updateArtifactKey = `${existingArtifact.identifier}_update${updateIndex}_${type}_${title}`
             .replace(/\s+/g, '_')
+            .replace(/\//g, '-')
             .toLowerCase();
+
+          console.log('🆕 [Artifact Update] CREATING NEW update artifact:', {
+            updateArtifactKey,
+            messageId,
+            newIndex: updateIndex,
+            CRITICAL: 'First time seeing this messageId - creating new version',
+          });
+        }
 
         console.log('🔑 [Artifact Update] Generated artifact key:', {
           updateArtifactKey,
@@ -889,64 +884,60 @@ export function Artifact({
           CRITICAL: 'Key does NOT include messageId or timestamp - must match ArtifactCodeEditor',
         });
 
-        // CRITICAL FIX: Only perform merge when streaming is COMPLETE
-        // During streaming, just accumulate the content in the update artifact
-        // This prevents character-by-character merges that cause duplication
         console.log('artifactComponent - isStreaming:', artifactsContext);
         // CRITICAL: Use isSubmitting instead of isStreaming because latestMessage.unfinished is never set
         const _isStreaming = artifactsContext?.isSubmitting; // Changed from isStreaming to isSubmitting
         let noMergeHappened = false;
-        const wasTruncated =
+        const _wasTruncated =
           content.length > 0 && finalContent.length < baseContent.length + content.length;
 
-        if (_isStreaming || wasTruncated) {
-          // STREAMING: Just store the incoming snippet as-is, don't merge yet
-          console.log('🌊 [Artifact Update] STREAMING - storing snippet without merge:', {
-            incomingContentLength: content.length,
-            incomingContentPreview: content.substring(0, 150),
+        // CRITICAL FIX: If snippet hasn't changed, SKIP re-merge and reuse existing merged content
+        if (shouldSkipMerge && existingUpdateForThisMessage) {
+          finalContent = existingUpdateForThisMessage.content || content;
+          console.log('⚡ [Artifact Update] SKIPPING re-merge - snippet unchanged:', {
             updateArtifactKey,
-            CRITICAL: 'Merge will happen when streaming completes',
+            reusingContentLength: finalContent.length,
+            CRITICAL: 'Preventing duplicate merge by reusing existing merged result',
           });
-
-          // CRITICAL: During streaming, use raw content directly (no merge)
-          // Each streaming chunk contains the FULL content up to that point
-          finalContent = content;
-          noMergeHappened = true; // Flag that we haven't merged yet
         } else {
-          // NOT STREAMING: Perform the merge now
-          console.log('🔬 [DEBUG] BEFORE applyPartialUpdate (streaming complete):', {
+          // CRITICAL FIX: Always merge with ORIGINAL base artifact, never reuse previous merges
+          // Reusing previous merged content causes recursive duplication
+          console.log('🔬 [DEBUG] BEFORE applyPartialUpdate:', {
             baseContentLength: baseContent.length,
             baseContentPreview: baseContent.substring(0, 150),
             baseContentLines: baseContent.split('\n').length,
             incomingContentLength: content.length,
             incomingContentPreview: content,
             updateArtifactKey,
-            mostRecentArtifactId: mostRecentArtifact?.id,
-            mostRecentIsUpdate: mostRecentArtifact?.isUpdate,
-            CRITICAL: 'Streaming complete - performing ONE-TIME merge into MOST RECENT content',
+            baseArtifactId: baseArtifact?.id,
+            isStreaming: _isStreaming,
+            ALWAYS_MERGE_WITH_BASE: 'Never reuse previous merged content',
           });
 
           finalContent = applyPartialUpdate(
-            baseContent, // Content from mostRecentArtifact (could be base or previous update)
-            content, // NEW snippet from LLM (COMPLETE)
+            baseContent, // ALWAYS use ORIGINAL base artifact content
+            content, // NEW snippet from LLM
             updateArtifactKey, // Use UPDATE artifact key for selection lookup
             Object.keys(_artifacts || {}).length,
             _artifacts || undefined,
           );
-        }
 
-        console.log('✅ [Artifact Update] Processing result:', {
-          finalContentLength: finalContent?.length || 0,
-          finalContentPreview: finalContent?.substring(0, 300) || 'EMPTY',
-          finalContentLines: finalContent?.split('\n').length || 0,
-          isStreaming: _isStreaming,
-          wasContentTruncated:
-            content.length > 0 && finalContent.length < baseContent.length + content.length,
-          isUnchangedBase: finalContent === baseContent,
-          baseContentLength: baseContent.length,
-          snippetLength: content.length,
-          noMergeHappened,
-        });
+          console.log('✅ [Artifact Update] Processing result:', {
+            finalContentLength: finalContent?.length || 0,
+            finalContentPreview: finalContent?.substring(0, 300) || 'EMPTY',
+            finalContentLines: finalContent?.split('\n').length || 0,
+            isStreaming: _isStreaming,
+            wasContentTruncated:
+              content.length > 0 && finalContent.length < baseContent.length + content.length,
+            isUnchangedBase: finalContent === baseContent,
+            baseContentLength: baseContent.length,
+            snippetLength: content.length,
+            noMergeHappened,
+          });
+
+          // CRITICAL: Update lastSnippet AFTER merge to track what we just processed
+          lastSnippet.current = content;
+        }
 
         // CRITICAL: Only check if merge happened when NOT streaming
         // During streaming, we always have noMergeHappened=true
@@ -974,15 +965,18 @@ export function Artifact({
           finalContent = baseContent || content;
         }
 
-        // Update the lastContent ref to track this merged result
-        lastContent.current = finalContent;
+        // CRITICAL: Track the snippet (not merged content) for deduplication on next render
+        lastSnippet.current = content;
+        // CRITICAL: Track the SNIPPET content to prevent re-processing same snippet
+        // Using merged content would cause the useEffect to trigger again (merged !== snippet)
+        lastContent.current = content; // ✅ Use snippet, not finalContent
 
         const updateArtifact: Artifact = {
           id: updateArtifactKey,
           identifier: existingArtifact.identifier,
           title: existingArtifact.title,
           type: existingArtifact.type,
-          content: finalContent, // CRITICAL: Store the MERGED result, not just the snippet
+          content: content, // CRITICAL: Store ONLY the snippet, not merged content
           messageId,
           index: updateIndex, // CRITICAL: Use sequential index instead of always 0
           lastUpdateTime: Date.now(),
@@ -1211,16 +1205,34 @@ export function Artifact({
             ...sourceSelectionContext,
             updatedText: content, // The CURRENT snippet from LLM
             artifactId: updateArtifact.id,
+            source: sourceSelectionContext.source || 'llm', // Default to 'llm' if not set (LLM-provided coordinates)
           };
 
           // CRITICAL FIX: Save to BOTH the predicted key AND the actual artifact ID
           // This ensures that selection context can be found after page refresh
           // When cache is loaded from database, it will have the FINAL artifact ID
+          // CRITICAL: Verify conversationId is available before saving
+          if (!conversationId) {
+            console.error(
+              '🚨🚨🚨 [Artifact] CRITICAL ERROR: conversationId is NULL - Cannot save selection to database!',
+              {
+                finalArtifactId: updateArtifact.id,
+                messageId: messageId || 'ALSO MISSING',
+                contextConversationId: artifactsContext.conversationId,
+                urlMatch: location.pathname.match(/\/c\/([^/]+)/)?.[1],
+                locationPathname: location.pathname,
+                IMPACT: 'Selection will be saved to localStorage only',
+                CONSEQUENCE: 'Will work in current session but LOST on page refresh',
+                FIX: 'Ensure artifactsContext.conversationId is set or URL contains /c/[id]',
+              },
+            );
+          }
+
           console.log('💾💾💾 [Artifact] Saving selection context with FINAL artifact ID:', {
             finalArtifactId: updateArtifact.id,
-            conversationId: conversationId || 'MISSING!!!',
+            conversationId: conversationId || 'NULL - DATABASE SYNC WILL BE SKIPPED!',
             messageId: messageId || 'MISSING!!!',
-            willPersistToDatabase: true,
+            willPersistToDatabase: !!conversationId,
             CRITICAL: 'This allows selection to be found after page refresh',
             VERIFY_CONVERSATION_ID: !!conversationId,
           });
@@ -1406,21 +1418,83 @@ export function Artifact({
           isMerged: !artifactsContext.isSubmitting && !noMergeHappened, // Only mark as merged if merge succeeded (using isSubmitting)
         };
 
-        setArtifacts((prevArtifacts) => {
-          console.log('💾 [Artifact] Storing artifact with MERGED CONTENT:', updateArtifactKey, {
-            snippetLength: updateArtifact.content?.length || 0,
-            mergedLength: finalContent.length,
-            isStreaming: artifactsContext.isSubmitting, // Changed to isSubmitting
-            CRITICAL: 'This should trigger UI refresh immediately',
-          });
-          return {
-            ...prevArtifacts,
-            [updateArtifactKey]: displayArtifact, // ALWAYS store merged content
-          };
+        console.log('🔍 [CRITICAL CHECK] Artifact content before saving to state:', {
+          updateArtifactKey,
+          updateArtifactContentLength: updateArtifact.content?.length || 0,
+          updateArtifactContentPreview: updateArtifact.content?.substring(0, 100),
+          displayArtifactContentLength: displayArtifact.content?.length || 0,
+          displayArtifactContentPreview: displayArtifact.content?.substring(0, 100),
+          finalContentLength: finalContent.length,
+          finalContentPreview: finalContent.substring(0, 100),
+          ARE_THEY_SAME: displayArtifact.content === finalContent,
+          CRITICAL: 'displayArtifact.content MUST equal finalContent (merged result)',
         });
 
-        setArtifact(displayArtifact); // Set local state with merged content
-        setCurrentArtifactId(updateArtifact.id);
+        // CRITICAL: Only save to state if we actually performed a merge or this is the first save
+        // Skipping re-saves prevents unnecessary re-renders and duplicate merges
+        if (!shouldSkipMerge) {
+          // Save merged content to state DURING streaming for live preview
+          // The preview needs to show merged content in real-time, not just snippets
+          setArtifacts((prevArtifacts) => {
+            const status = _isStreaming ? 'STREAMING (live update)' : 'COMPLETE (final)';
+            console.log(`💾 [Artifact] Storing MERGED CONTENT (${status}):`, updateArtifactKey, {
+              snippetLength: updateArtifact.content?.length || 0,
+              mergedLength: finalContent.length,
+              displayArtifactLength: displayArtifact.content?.length || 0,
+              isStreaming: _isStreaming,
+              CRITICAL: 'Saving MERGED content to state for live preview',
+            });
+
+            // CRITICAL FIX: Save SNIPPET to state for versioning, NOT merged content
+            // Each button in chat history must show its own version (snippet), not the merged result
+            // Merged content is saved to CACHE for display purposes only
+            return {
+              ...prevArtifacts,
+              [updateArtifactKey]: updateArtifact, // ✅ Save snippet-only artifact to state
+            };
+          });
+        } else {
+          console.log('⏭️ [Artifact] SKIPPING state save - already saved this merge:', {
+            updateArtifactKey,
+            reason: 'Snippet unchanged, reused existing merged content',
+            PREVENTS: 'Unnecessary re-renders and duplicate merges',
+          });
+        }
+
+        // CRITICAL: Only set local artifact state if we performed a merge
+        // Skipping prevents unnecessary re-renders that trigger duplicate merges
+        if (!shouldSkipMerge) {
+          setArtifact(displayArtifact); // Set local state with merged content
+          setCurrentArtifactId(updateArtifact.id);
+        } else {
+          console.log('⏭️ [Artifact] SKIPPING local state update - already set:', {
+            updateArtifactKey,
+            PREVENTS: 'Duplicate re-renders and merges',
+          });
+        }
+
+        // CRITICAL VERIFICATION: Log what's actually in artifacts state after save
+        setTimeout(() => {
+          setArtifacts((currentArtifacts) => {
+            if (!currentArtifacts) {
+              console.error('❌ [VERIFICATION] artifacts state is null!');
+              return currentArtifacts;
+            }
+
+            const savedArtifact = currentArtifacts[updateArtifactKey];
+            console.log('✅ [VERIFICATION] Artifact in state after save:', {
+              artifactId: updateArtifactKey,
+              exists: !!savedArtifact,
+              contentLength: savedArtifact?.content?.length || 0,
+              contentPreview: savedArtifact?.content?.substring(0, 100),
+              isMerged: savedArtifact?.isMerged,
+              EXPECTED_LENGTH: finalContent.length,
+              MATCHES_EXPECTED: savedArtifact?.content === finalContent,
+              WARNING: savedArtifact?.content !== finalContent ? '🚨 CONTENT MISMATCH!' : 'OK',
+            });
+            return currentArtifacts; // Don't modify, just inspect
+          });
+        }, 100);
 
         // CRITICAL: Force a refresh trigger to ensure UI updates
         // This is needed because during streaming, React might batch updates
@@ -1479,6 +1553,7 @@ export function Artifact({
           // Format: identifier_updateN_type_title (same as line ~641)
           updateArtifactKey = `${identifier}_update${updateIndexWithoutBase}_${type}_${title}`
             .replace(/\s+/g, '_')
+            .replace(/\//g, '-') // Replace slashes with dashes (MIME types)
             .toLowerCase();
 
           // Don't update state yet - just calculate the index
@@ -1543,8 +1618,10 @@ export function Artifact({
     }
 
     // Generate the artifact key
+    // CRITICAL: Replace both spaces AND slashes (from MIME types like application/vnd.react)
     const artifactKey = `${identifier}_${type}_${title}_${messageId}`
       .replace(/\s+/g, '_')
+      .replace(/\//g, '-') // Replace slashes with dashes
       .toLowerCase();
 
     // Mark this artifact as streaming so cache updates are queued
@@ -1583,6 +1660,10 @@ export function Artifact({
       lastUpdateTime: now,
       isUpdate: false,
     };
+
+    // CRITICAL: Always open the artifacts panel when creating a new artifact
+    setArtifactsVisible(true);
+
     if (!location.pathname.includes('/c/')) {
       setArtifact(currentArtifact);
       setCurrentArtifactId(currentArtifact.id);
@@ -2412,11 +2493,11 @@ export function Artifact({
       );
       resetCounter();
       updateArtifact();
-    // } else if (!_currentArtifactId && hasContent) {
-    //   // If no artifact is selected (e.g. on refresh), select this one (but only if it has content)
-    //   setCurrentArtifactId(artifact?.id ?? null);
+      // } else if (!_currentArtifactId && hasContent) {
+      //   // If no artifact is selected (e.g. on refresh), select this one (but only if it has content)
+      //   setCurrentArtifactId(artifact?.id ?? null);
     }
-    
+
     // REMOVED AUTO-SELECTION: Don't automatically select artifacts
     // This was causing artifacts to re-open after user explicitly closed them
     // Users can click the artifact button to open it manually
@@ -2470,7 +2551,10 @@ export function Artifact({
   //   currentArtifactId: _currentArtifactId,
   // });
 
-  return <ArtifactButton artifact={artifact} />;
+  // Use the original artifact from global state instead of the merged local artifact
+  // This ensures chat history buttons show the correct historical version
+  const originalArtifact = artifact?.id ? _artifacts?.[artifact.id] : artifact;
+  return <ArtifactButton artifact={originalArtifact || artifact} />;
 }
 
 // Selection component to parse and save selection context BEFORE artifact updates
@@ -2574,57 +2658,81 @@ function SelectionComponent({
     // CRITICAL: Try multiple regex patterns to handle different text formats
     // Pattern 1: Standard format with quotes: originalText: "text"
     // Pattern 2: Alternative format: - originalText: "text"
-    const originalTextMatch =
-      selectionText.match(/(?:^|\n)\s*-?\s*originalText:\s*"([^"]*)"/m) ||
-      selectionText.match(/originalText:\s*"([^"]*)"/);
+    // Pattern 3: Multi-line quoted text that spans multiple lines
 
-    const startLineMatch =
-      selectionText.match(/(?:^|\n)\s*-?\s*startLine:\s*(\d+)/m) ||
-      selectionText.match(/startLine:\s*(\d+)/);
+    // For originalText, handle multi-line strings that might span multiple lines
+    // Strategy: Match from originalText: " to the last " before startLine:
+    // This handles nested single quotes in JSON properly
+    // Also handle optional hyphens: "- originalText:" or just "originalText:"
+    let originalTextMatch = selectionText.match(/-?\s*originalText:\s*"([\s\S]*?)"\s*(?:\n|$)/);
+    if (!originalTextMatch) {
+      // Fallback 1: More greedy - match everything up to the quote before startLine/endLine
+      originalTextMatch = selectionText.match(
+        /-?\s*originalText:\s*"([\s\S]+?)"\s*(?=\n\w+:|\n$|$)/,
+      );
+    }
+    if (!originalTextMatch) {
+      // Fallback 2: Try without quotes for single-word values
+      originalTextMatch = selectionText.match(/-?\s*originalText:\s*([^\n]+)/);
+    }
 
-    const endLineMatch =
-      selectionText.match(/(?:^|\n)\s*-?\s*endLine:\s*(\d+)/m) ||
-      selectionText.match(/endLine:\s*(\d+)/);
-
-    const startColumnMatch =
-      selectionText.match(/(?:^|\n)\s*-?\s*startColumn:\s*(\d+)/m) ||
-      selectionText.match(/startColumn:\s*(\d+)/);
-
-    const endColumnMatch =
-      selectionText.match(/(?:^|\n)\s*-?\s*endColumn:\s*(\d+)/m) ||
-      selectionText.match(/endColumn:\s*(\d+)/);
+    const startLineMatch = selectionText.match(/-?\s*startLine:\s*(\d+)/);
+    const endLineMatch = selectionText.match(/-?\s*endLine:\s*(\d+)/);
+    const startColumnMatch = selectionText.match(/-?\s*startColumn:\s*(\d+)/);
+    const endColumnMatch = selectionText.match(/-?\s*endColumn:\s*(\d+)/);
 
     console.log('🔍 [Selection] Regex match results:', {
-      originalTextMatch: originalTextMatch ? originalTextMatch[1] : 'NO MATCH',
+      originalTextMatch: originalTextMatch
+        ? `Found: "${originalTextMatch[1].substring(0, 100)}..."`
+        : 'NO MATCH',
       startLineMatch: startLineMatch ? startLineMatch[1] : 'NO MATCH',
       endLineMatch: endLineMatch ? endLineMatch[1] : 'NO MATCH',
       startColumnMatch: startColumnMatch ? startColumnMatch[1] : 'NO MATCH',
       endColumnMatch: endColumnMatch ? endColumnMatch[1] : 'NO MATCH',
       RAW_FULL_TEXT: selectionText,
       TEXT_LINES: selectionText.split('\n').map((line, i) => `Line ${i}: "${line}"`),
+      PARSING_ATTEMPT: 'Trying to extract selection coordinates from text',
     });
 
-    if (!startLineMatch || !endLineMatch || !startColumnMatch || !endColumnMatch) {
-      console.error('❌ [Selection] Failed to parse required fields from selection text', {
-        selectionText,
-        EXPECTED_FORMAT: [
-          'Location of update:',
-          '- originalText: "text"',
-          '- startLine: 13',
-          '- endLine: 13',
-          '- startColumn: 0',
-          '- endColumn: 0',
-        ].join('\n'),
-      });
+    // CRITICAL: startLine and endLine are required, but startColumn/endColumn can be inferred
+    if (!startLineMatch || !endLineMatch) {
+      console.error(
+        '❌ [Selection] Failed to parse required fields (startLine/endLine) from selection text',
+        {
+          selectionText,
+          EXPECTED_FORMAT: [
+            'Location of update:',
+            'originalText: "text"',
+            'startLine: 13',
+            'endLine: 13',
+            'Optional: startColumn: 0',
+            'Optional: endColumn: 0',
+          ].join('\n'),
+        },
+      );
       return;
     }
+
+    // CRITICAL FIX: If startColumn/endColumn are missing, default to full line selection
+    // startColumn defaults to 0 (start of line)
+    // endColumn defaults to 0 (will be adjusted to end of line in applyPartialUpdate)
+    const startColumn = startColumnMatch ? parseInt(startColumnMatch[1], 10) : 0;
+    const endColumn = endColumnMatch ? parseInt(endColumnMatch[1], 10) : 0;
+
+    console.log('✅ [Selection] Using column coordinates:', {
+      startColumn,
+      endColumn,
+      wasStartColumnProvided: !!startColumnMatch,
+      wasEndColumnProvided: !!endColumnMatch,
+      defaultedToFullLine: !startColumnMatch || !endColumnMatch,
+    });
 
     const selectionContext = {
       originalText: originalTextMatch ? originalTextMatch[1] : '',
       startLine: parseInt(startLineMatch[1], 10),
       endLine: parseInt(endLineMatch[1], 10),
-      startColumn: parseInt(startColumnMatch[1], 10),
-      endColumn: parseInt(endColumnMatch[1], 10),
+      startColumn, // Use the variable with default value (already computed above)
+      endColumn, // Use the variable with default value (already computed above)
       artifactMessageId: messageId,
       fileKey: `artifact_${messageId}`, // Required field for ArtifactSelectionContext
     };

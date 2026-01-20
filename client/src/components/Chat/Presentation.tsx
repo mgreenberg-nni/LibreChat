@@ -111,7 +111,8 @@ export default function Presentation({ children }: { children: React.ReactNode }
    * IMPORTANT: For new conversations (/c/new), never show artifacts
    * even if visibility state hasn't been reset yet
    *
-   * SAFETY CHECK: Only render if there are actual artifacts to display
+   * STREAMING FIX: Show panel immediately when artifactsVisibility=true
+   * Don't wait for artifacts to be in state - they'll appear during streaming
    */
   const artifactsElement = useMemo(() => {
     const conversationId = location.pathname.match(/\/c\/([^/]+)/)?.[1] || null;
@@ -125,7 +126,7 @@ export default function Presentation({ children }: { children: React.ReactNode }
       artifactsCount: Object.keys(artifacts ?? {}).length,
       artifactKeys: Object.keys(artifacts ?? {}),
       hasArtifacts,
-      willRender: artifactsVisibility === true && !isNewConversation && hasArtifacts,
+      willRender: artifactsVisibility === true && !isNewConversation,
     });
 
     // CRITICAL: Never show artifacts for new conversations
@@ -134,8 +135,10 @@ export default function Presentation({ children }: { children: React.ReactNode }
       return null;
     }
 
-    // SAFETY: Only show panel if visibility is true AND there are actual artifacts
-    if (artifactsVisibility === true && hasArtifacts) {
+    // STREAMING FIX: Show panel as soon as visibility is true
+    // Don't require hasArtifacts - artifacts will appear as they stream in
+    // The Artifacts component will handle the empty state gracefully
+    if (artifactsVisibility === true) {
       return (
         <ArtifactsProvider>
           <EditorProvider>

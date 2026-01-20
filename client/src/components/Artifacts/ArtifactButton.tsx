@@ -113,11 +113,11 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
           // CRITICAL: Check if this artifact belongs to the current conversation
           // Strategy 1: Check if artifact exists in state
           const artifactExistsInState = _artifacts?.[artifact.id] != null;
-          
+
           // Strategy 2: Check conversationId match (if available)
-          const conversationIdMatches = 
+          const conversationIdMatches =
             !artifact.conversationId || // No conversationId set (legacy artifacts)
-            !currentConversationId ||    // No current conversation (edge case)
+            !currentConversationId || // No current conversation (edge case)
             artifact.conversationId === currentConversationId;
 
           // CRITICAL FIX: If artifact exists in visibleArtifacts but not in state,
@@ -136,7 +136,7 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
                 artifactId: artifact.id,
                 conversationId: artifact.conversationId || 'not set',
               });
-              
+
               setArtifacts((prev) => ({
                 ...prev,
                 [artifact.id]: artifact,

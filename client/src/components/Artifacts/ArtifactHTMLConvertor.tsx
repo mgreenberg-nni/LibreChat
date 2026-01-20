@@ -20,7 +20,7 @@ function extractComponentName(content, fileName) {
     /function\s+(\w+)\s*\(/,
     /const\s+(\w+)\s*=\s*\(/,
     /const\s+(\w+)\s*=\s*\w+\.forwardRef/,
-    /class\s+(\w+)/
+    /class\s+(\w+)/,
   ];
 
   for (const pattern of patterns) {
@@ -57,7 +57,7 @@ function extractImports(content) {
       raw: fullMatch,
     });
   }
-  
+
   return imports;
 }
 
@@ -89,7 +89,7 @@ function basicCodeClean(content) {
 
 function createBasicHTML(componentName, cleanedCode, imports) {
   const mockGenerators = generateMocks(imports);
-  
+
   return `<!DOCTYPE html>
 <html>
 <head>
@@ -321,7 +321,8 @@ function generateMocks(imports) {
       module.includes('heroicons')
     ) {
       // Icon libraries
-      const iconNames = named.length > 0 ? named : ['Plus', 'Minus', 'Edit', 'Trash2', 'X', 'Check', 'Arrow'];
+      const iconNames =
+        named.length > 0 ? named : ['Plus', 'Minus', 'Edit', 'Trash2', 'X', 'Check', 'Arrow'];
 
       for (const iconName of iconNames) {
         if (!reactBuiltins.has(iconName)) {
@@ -393,7 +394,8 @@ function generateMocks(imports) {
       }
     } else if (module.includes('lodash') || module === '_') {
       // Lodash
-      const lodashFunctions = named.length > 0 ? named : ['debounce', 'throttle', 'isEmpty', 'cloneDeep', 'merge'];
+      const lodashFunctions =
+        named.length > 0 ? named : ['debounce', 'throttle', 'isEmpty', 'cloneDeep', 'merge'];
       for (const funcName of lodashFunctions) {
         if (!reactBuiltins.has(funcName)) {
           mockCode.push(generateLodashMock(funcName));
@@ -405,7 +407,8 @@ function generateMocks(imports) {
       module.includes('recharts')
     ) {
       // Chart libraries
-      const chartComponents = named.length > 0 ? named : ['Chart', 'LineChart', 'BarChart', 'PieChart'];
+      const chartComponents =
+        named.length > 0 ? named : ['Chart', 'LineChart', 'BarChart', 'PieChart'];
       for (const componentName of chartComponents) {
         if (!reactBuiltins.has(componentName)) {
           mockCode.push(`
@@ -434,7 +437,7 @@ function generateMocks(imports) {
             React.createElement('div', { className: 'mock-component', ...props }, children || '${defaultImport}');
         `);
       }
-      
+
       for (const namedImport of named) {
         if (!reactBuiltins.has(namedImport)) {
           if (namedImport.endsWith('Icon') || namedImport.includes('Icon')) {
@@ -455,7 +458,7 @@ function generateMocks(imports) {
             React.createElement('div', { className: 'mock-component', ...props }, children || '${defaultImport}');
         `);
       }
-      
+
       for (const namedImport of named) {
         if (!reactBuiltins.has(namedImport)) {
           if (namedImport.endsWith('Icon') || namedImport.includes('Icon')) {
@@ -473,7 +476,7 @@ function generateMocks(imports) {
 
   return {
     mockCode: mockCode.join('\n'),
-    processedModules: Array.from(processedModules)
+    processedModules: Array.from(processedModules),
   };
 }
 
@@ -538,7 +541,8 @@ function generateIconMock(iconName) {
       'M12 15a3 3 0 100-6 3 3 0 000 6zM19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06a1.65 1.65 0 00.33-1.82 1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06a1.65 1.65 0 001.82.33H9a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06a1.65 1.65 0 00-.33 1.82V9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z',
   };
 
-  const defaultPath = iconMap[iconName] || 'M12 2L2 7v10c0 5.55 3.84 10 9 11 5.16-1 9-5.45 9-11V7l-10-5z';
+  const defaultPath =
+    iconMap[iconName] || 'M12 2L2 7v10c0 5.55 3.84 10 9 11 5.16-1 9-5.45 9-11V7l-10-5z';
 
   return `
     const ${iconName} = ({ className, size = 16, ...props }) => 

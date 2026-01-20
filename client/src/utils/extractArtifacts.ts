@@ -93,33 +93,47 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
 
       // Find the original artifact (base artifact)
       const originalArtifact = artifactMap.get(identifier);
-
+      
       if (!originalArtifact) {
         console.log(
-          '⚠️ [extractArtifacts] artifactupdate found but no original artifact exists, treating as new artifact',
+          '⚠️ [extractArtifacts] artifactupdate found but no original artifact exists in current extraction',
+          {
+            identifier,
+            messageId,
+            NOTE: 'This happens when artifactupdate is in a NEW message - original artifact is in a PREVIOUS message',
+            SOLUTION: 'Create update artifact with unique ID using messageId and update index',
+          },
         );
-
-        // Create new artifact from update
-        const id = [identifier, 'artifact', attributes.title, messageId || '']
-          .join('_')
+        
+        // CRITICAL FIX: This is an UPDATE artifact even though we don't see the base in THIS message
+        // The base artifact exists in a PREVIOUS message, and the merge logic will find it
+        // Create a unique ID that includes an update marker to prevent overwriting
+        const updateId = `${identifier}_update${matchCount}_${messageId || Date.now()}`
           .replace(/\s+/g, '_')
           .replace(/[()]/g, '')
           .toLowerCase();
 
         const newArtifact = {
-          id,
-          identifier,
+          id: updateId, // ✅ CRITICAL: Use unique ID with update index
+          identifier, // Keep original identifier for merge logic
           title: attributes.title,
           type: attributes.type,
           content: cleanedContent,
           messageId,
-          index: matchCount - 1,
+          index: matchCount, // ✅ CRITICAL: Set index for version tracking
           lastUpdateTime: Date.now(),
-          isUpdate: false,
+          isUpdate: true, // ✅ CRITICAL FIX: Set isUpdate=true for artifactupdate directives
           ...attributes,
         };
 
-        artifactMap.set(identifier, newArtifact);
+        console.log('✅ [extractArtifacts] Created update artifact with unique ID:', {
+          updateId,
+          baseIdentifier: identifier,
+          index: matchCount,
+          isUpdate: true,
+        });
+
+        artifactMap.set(updateId, newArtifact); // ✅ Use updateId as key, not identifier
         continue; // Skip to next iteration
       }
 
@@ -142,13 +156,12 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
           },
         );
 
-        // During streaming, merge the new chunk with the ORIGINAL base artifact
-        // NOT with the previous update - this ensures we always show base + latest update
-        const mergedContent = applyIntelligentMerge(originalArtifact.content, cleanedContent);
-
+        // CRITICAL FIX: DO NOT MERGE HERE - just store the raw snippet
+        // Merging happens in Artifact.tsx component, not during extraction
+        // Merging here causes DOUBLE MERGING (once here, once in Artifact.tsx)
         const updatedArtifact = {
           ...existingUpdate,
-          content: mergedContent, // MERGE with base, don't just use snippet
+          content: cleanedContent, // ✅ Store RAW snippet, let Artifact.tsx merge
           lastUpdateTime: timestamp,
         };
 
@@ -159,8 +172,9 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
           contentLength: cleanedContent.length,
         });
 
-        // First time seeing this update - merge with original
-        const mergedContent = applyIntelligentMerge(originalArtifact.content, cleanedContent);
+        // CRITICAL FIX: DO NOT MERGE HERE - just store the raw snippet
+        // Merging happens in Artifact.tsx component, not during extraction
+        // Merging here causes DOUBLE MERGING (once here, once in Artifact.tsx)
         const updatedTitle = `${originalArtifact.title}`;
 
         const updatedId = [updatedIdentifier, 'artifact', updatedTitle, messageId || '']
@@ -174,7 +188,7 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
           identifier: updatedIdentifier,
           title: updatedTitle,
           type: originalArtifact.type,
-          content: mergedContent,
+          content: cleanedContent, // ✅ Store RAW snippet, let Artifact.tsx merge
           messageId,
           index: originalArtifact.index,
           lastUpdateTime: timestamp,
@@ -254,8 +268,10 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
 
 /**
  * Apply intelligent merging of update content with original content
+ * NOTE: Currently unused - merging now happens in Artifact.tsx component
+ * Kept for reference and potential future use
  */
-function applyIntelligentMerge(
+function _applyIntelligentMerge(
   originalContent: string,
   updateContent: string,
   selection?: {

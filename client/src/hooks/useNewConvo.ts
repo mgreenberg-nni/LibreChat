@@ -187,9 +187,10 @@ const useNewConvo = (index = 0) => {
           
           conversation = buildDefaultConvo({
             conversation,
-            lastConversationSetup: activePreset as TConversation,
+            lastConversationSetup: lastConversationSetup,
             endpoint: defaultEndpoint,
             models,
+            index,
           });
           console.log('Built conversation:', conversation);
         }
