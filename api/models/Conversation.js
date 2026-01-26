@@ -130,7 +130,7 @@ module.exports = {
 
       return conversation.toObject();
     } catch (error) {
-      console.log("error", error)
+      console.log('error', error);
       logger.error('[saveConvo] Error saving conversation', error);
       if (metadata && metadata?.context) {
         logger.info(`[saveConvo] ${metadata.context}`);

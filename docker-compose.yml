@@ -2,6 +2,23 @@
 # Refer to `docker-compose.override.yaml.example’ for some sample configurations.
 
 services:
+  bundler:
+    container_name: bundler
+    image: ghcr.io/librechat-ai/codesandbox-client/bundler:latest
+    restart: always
+    ports:
+      - "8080:80"
+  # mcp-atlassian:
+  #   container_name: mcp-atlassian
+  #   image: ghcr.io/sooperset/mcp-atlassian:latest
+  #   command: --transport sse --port 9000 -vv
+  #   ports:
+  #     - "9000:9000"
+  #   env_file:
+  #     - PATH/TO/servers/mcp-atlassian/.env
+  #   restart: always
+
+
   api:
     container_name: LibreChat
     ports:
@@ -28,7 +45,7 @@ services:
       - ./uploads:/app/uploads
       - ./logs:/app/logs
   mongodb:
-    container_name: chat-mongodb
+    container_name: chat-mongodb-test
     image: mongo
     restart: always
     user: "${UID}:${GID}"

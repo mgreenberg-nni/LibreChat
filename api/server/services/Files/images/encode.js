@@ -166,6 +166,12 @@ async function encodeAndFormat(req, files, params, mode) {
   }
 
   for (const [file, imageContent] of formattedImages) {
+    // Skip embedded files - they're handled by RAG context handlers
+    if (file.embedded) {
+      console.log(`⏭️  [encodeAndFormat] Skipping embedded file: ${file.filename}`);
+      continue;
+    }
+
     const fileMetadata = {
       type: file.type,
       file_id: file.file_id,

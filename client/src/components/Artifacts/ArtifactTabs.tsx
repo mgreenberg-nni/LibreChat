@@ -37,33 +37,16 @@ export default function ArtifactTabs({
   const { data: startupConfig } = useGetStartupConfig();
   const { latestMessage: _latestMessage } = useChatContext();
   const [_artifacts, _setArtifacts] = useRecoilState(artifactsState);
-  // const [artifact, setArtifact] = useState<Artifact | null>(null);
-
-  // Cache state - must be before useMemo that uses it
-  // const lastIdRef = useRef<string | null>(null);
-  // const [_cacheInitialized, setCacheInitialized] = useState(false);
   const [_cacheHydrated, _setCacheHydrated] = useState(false);
-  const [isInitialLoad, setIsInitialLoad] = useState(true); // Track if this is initial load/refresh
+  const [isInitialLoad, setIsInitialLoad] = useState(true);
 
-  // CRITICAL: ALWAYS get artifact from state, not from prop
-  // The prop may contain SNIPPET content, but state has the correct MERGED content
-  const stateArtifact = _artifacts?.[artifact.id];
-  
-  // FALLBACK: If not in state, use prop (for initial render before state is populated)
-  if (!stateArtifact) {
-    console.warn('⚠️ [ArtifactTabs] Artifact not in state yet - using prop as fallback:', {
-      artifactId: artifact.id,
-      propContent: artifact.content?.substring(0, 100),
-      NOTE: 'This should only happen during initial render',
-    });
-  }
-  const finalArtifact = stateArtifact ?? artifact;
+  const finalArtifact = artifact.isUpdate
+    ? (_artifacts?.[artifact.id] ?? artifact) // Update artifacts: prefer state
+    : artifact; // Base artifacts: always use prop (pristine original)
 
   // Check if message is streaming (compute early to use in useMemo)
   // A message is streaming ONLY if explicitly marked as unfinished
   const isMessageStreaming = _latestMessage?.unfinished === true;
-
-  // CRITICAL: Track streaming state to force re-merge when streaming completes
   const lastIsSubmittingRef = useRef<boolean>(false);
   const [streamingCompleteTrigger, setStreamingCompleteTrigger] = useState(0);
 
@@ -83,36 +66,11 @@ export default function ArtifactTabs({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isSubmitting]);
 
-  // IMPORTANT: On refresh, reconstruct artifact by applying all updates to the base
-  // CRITICAL: Don't recompute during streaming to prevent shaking
   const lastComputedIdRef = useRef<string | null>(null);
   const lastMergedResultRef = useRef<Artifact | null>(null);
 
   const mergedArtifact = React.useMemo(() => {
-    console.log('🔍 [mergedArtifact useMemo] Entry:', {
-      finalArtifactId: finalArtifact?.id,
-      finalArtifactIsUpdate: finalArtifact?.isUpdate,
-      finalArtifactIdentifier: finalArtifact?.identifier,
-      finalArtifactContentLength: finalArtifact?.content?.length,
-      lastComputedId: lastComputedIdRef.current,
-      hasLastMergedResult: !!lastMergedResultRef.current,
-      isMessageStreaming,
-      streamingCompleteTrigger, // Used to force re-merge when streaming completes
-    });
-
-    // CRITICAL: During streaming, skip ALL merge logic and return finalArtifact directly
-    // Each streaming chunk contains the FULL content up to that point (not a diff)
-    // Merging during streaming causes duplication/stacking
     if (isMessageStreaming || isSubmitting) {
-      console.log(
-        '🌊 [mergedArtifact] STREAMING IN PROGRESS - returning raw finalArtifact WITHOUT merge',
-        {
-          artifactId: finalArtifact?.id,
-          isMessageStreaming,
-          isSubmitting,
-          contentLength: finalArtifact?.content?.length,
-        },
-      );
       // Return raw artifact content during streaming - no merge, no cache
       return finalArtifact;
     }
@@ -125,13 +83,8 @@ export default function ArtifactTabs({
     //if (!latestMessage?.content || !latestMessage.messageId) return;
     // If this is an update artifact, we need to merge all updates up to this point
     if (finalArtifact.isUpdate) {
-      console.log('🔄 [mergedArtifact] This is an UPDATE artifact, need to merge');
-      // CRITICAL: Update artifacts already have the SAME identifier as their base
       // Don't split it - just use it directly (splitting would break identifiers with underscores)
       const baseIdentifier = finalArtifact.identifier;
-
-      // CRITICAL FIX: Find the MOST RECENT artifact (could be previous update or base)
-      // This allows incremental merging instead of always going back to original base
       const currentUpdateIndex =
         finalArtifact.index ?? parseInt(finalArtifact.id?.match(/_update(\d+)_/)?.[1] || '0', 10);
 
@@ -145,10 +98,6 @@ export default function ArtifactTabs({
               return _indexB - _indexA; // Descending: newest first
             })
         : [];
-      console.log('relatedArtifacts:', { relatedArtifacts });
-      console.log('_artifacts:', { _artifacts });
-      // Find the most recent artifact BEFORE this one (highest index less than current)
-      // This could be update(N-1) or the base artifact
       const previousArtifact = relatedArtifacts.find((a) => {
         //if (!a?.isUpdate) return true; // Base artifact is always a candidate
         const artifactIndex = a?.index ?? parseInt(a?.id?.match(/_update(\d+)_/)?.[1] || '0', 10);
@@ -157,21 +106,6 @@ export default function ArtifactTabs({
 
       // Fallback: if no previous update found, use base artifact
       const originalArtifact = previousArtifact || relatedArtifacts.find((a) => a && !a.isUpdate);
-
-      console.log('🔍 [mergedArtifact] Previous artifact search:', {
-        baseIdentifier,
-        currentUpdateIndex,
-        relatedArtifactsCount: relatedArtifacts.length,
-        previousArtifactFound: !!previousArtifact,
-        previousArtifactId: previousArtifact?.id,
-        previousArtifactIsUpdate: previousArtifact?.isUpdate,
-        usingBaseAsFallback: !previousArtifact && !!originalArtifact,
-        originalArtifactId: originalArtifact?.id,
-        originalArtifactContentLength: originalArtifact?.content?.length,
-        allArtifactIds: Object.keys(_artifacts),
-      });
-
-      // CRITICAL: ALWAYS merge if we have a base artifact, don't check if content differs
       // On refresh, artifact.content might be empty/partial, so we need to merge regardless
       if (originalArtifact && originalArtifact.content) {
         // Merge all updates up to and including this artifact
@@ -190,82 +124,31 @@ export default function ArtifactTabs({
           STACK_TRACE: new Error().stack?.split('\n').slice(1, 5).join('\n'),
         });
 
-        console.log('previousArtifact.content:', {
-          length: originalArtifact.content?.length,
-          preview: originalArtifact.content?.substring(0, 200),
-        });
-        console.log('finalArtifact.content:', {
-          length: finalArtifact.content?.length,
-          preview: finalArtifact.content?.substring(0, 200),
-        });
-
-        // CRITICAL: Get the LAST MERGED content to merge with
         // Strategy 1: Check cache for previous artifact (already has merged content)
         // Strategy 2: If no cache, use originalArtifact.content (could be previous update or base)
         let baseContentForMerge = originalArtifact.content ?? '';
-
-        // If the previous artifact is an UPDATE artifact, check if it has cached merged content
         if (previousArtifact?.isUpdate) {
           const cachedPrevious = artifactCache.getContent(previousArtifact.id);
           if (cachedPrevious && cachedPrevious.content && cachedPrevious.content.trim() !== '') {
-            console.log('✅ Using cached merged content from previous update:', {
-              previousArtifactId: previousArtifact.id,
-              cachedContentLength: cachedPrevious.content.length,
-              BENEFIT: 'Incremental merge - building on previous merged result',
-            });
             baseContentForMerge = cachedPrevious.content;
           } else {
-            console.log('⚠️ Previous update has no cached content - using raw content:', {
-              previousArtifactId: previousArtifact.id,
-              willNeedFullMerge: true,
-            });
-            // Fallback: use raw content from previous artifact
             baseContentForMerge = previousArtifact.content ?? originalArtifact.content ?? '';
           }
-        } else {
-          console.log('ℹ️ Previous artifact is BASE - using its content directly:', {
-            baseArtifactId: originalArtifact.id,
-          });
-        }
-        console.log('Base content selected for merge:', {
-          length: baseContentForMerge.length,
-          preview: baseContentForMerge,
-        });
-
-        // CRITICAL FIX: Check if this artifact already has merged content in cache
-        // If it does, DON'T merge again - just use the cached result
-        // This prevents double merging (once in Artifact.tsx, once here)
-        const cachedMerged = artifactCache.getContent(finalArtifact.id);
-        let mergedContent: string;
-        
-        if (cachedMerged && cachedMerged.content && cachedMerged.content.trim() !== '') {
-          console.log('✅ [ArtifactTabs] Using CACHED merged content (already merged):', {
-            artifactId: finalArtifact.id,
-            cachedLength: cachedMerged.content.length,
-            SKIPPING_MERGE: 'Artifact.tsx already merged this - preventing double merge',
-          });
-          mergedContent = cachedMerged.content;
-        } else {
-          console.log('⚠️ [ArtifactTabs] No cached content - performing merge:', {
-            artifactId: finalArtifact.id,
-            REASON: 'First time displaying or cache miss',
-          });
-          
-          // Only merge if we don't have cached content
-          mergedContent = applyPartialUpdate(
-            baseContentForMerge, // Use previous merged result OR base
-            finalArtifact.content ?? '', // New update snippet
-            finalArtifact.id,
-            Object.keys(_artifacts).length,
-            _artifacts,
-          );
         }
 
-        console.log('✅ [mergedArtifact] Final merged content:', {
+        // Now apply THIS update to the base content (which could be cached previous merged result)
+        const mergedContent = applyPartialUpdate(
+          baseContentForMerge, // ✅ Use cached previous merged result OR base
+          finalArtifact.content ?? '', // New update snippet
+          finalArtifact.id,
+          Object.keys(_artifacts).length,
+          _artifacts,
+        );
+
+        console.log('✅ [mergedArtifact] applyAllPartialUpdates returned:', {
           mergedContentLength: mergedContent?.length,
           mergedContentPreview: mergedContent?.substring(0, 200),
           isEmptyOrOriginal: mergedContent === originalArtifact.content,
-          source: cachedMerged ? 'CACHE' : 'NEW_MERGE',
         });
 
         const result = {
@@ -274,8 +157,6 @@ export default function ArtifactTabs({
         };
         lastComputedIdRef.current = finalArtifact.id;
         lastMergedResultRef.current = result;
-
-        // CRITICAL: Set isInitialLoad to false after first successful merge
         // This ensures subsequent updates use the faster applyPartialUpdate instead of applyAllPartialUpdates
         if (isInitialLoad) {
           console.log('🔄 [ArtifactTabs] First merge complete - setting isInitialLoad to false');
@@ -289,9 +170,6 @@ export default function ArtifactTabs({
     } else {
       console.log('ℹ️ [mergedArtifact] This is a BASE artifact, returning as-is');
     }
-
-    // If it's not an update or we couldn't find the base, return as-is
-    console.log('⏭️ [mergedArtifact] Returning finalArtifact as-is');
     return finalArtifact;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [
@@ -322,7 +200,6 @@ export default function ArtifactTabs({
     );
   };
 
-  // CRITICAL: Save merged content to cache ONLY when actually merging updates during navigation
   // This prevents saving when just clicking tabs or viewing content
   const wasMergedRef = useRef(false);
   const lastSaveTimestampRef = useRef<Map<string, number>>(new Map());
@@ -332,78 +209,41 @@ export default function ArtifactTabs({
     wasMergedRef.current =
       mergedArtifact?.id === lastComputedIdRef.current &&
       mergedArtifact?.isUpdate === true &&
-      mergedArtifact?.content !== stateArtifact?.content;
-  }, [mergedArtifact, stateArtifact]);
+      mergedArtifact?.content !== finalArtifact?.content;
+  }, [mergedArtifact, finalArtifact]);
 
   useEffect(() => {
     if (!mergedArtifact || !mergedArtifact.content || !mergedArtifact.id) {
       return;
     }
-
-    // Guard 1: Don't save during streaming (Artifact.tsx handles that)
     if (isMessageStreaming) {
-      console.log('⏭️ [ArtifactTabs] Skipping cache save during streaming');
       return;
     }
 
-    // Guard 2: Only save FULL DOCUMENTS (not snippets)
     if (!isFullDoc(mergedArtifact.content)) {
-      //console.log('⏭️ [ArtifactTabs] Skipping cache save for snippet content');
       return;
     }
 
-    // // Guard 3: Only save if we actually performed a merge (not just viewing)
     if (!wasMergedRef.current) {
-      //console.log('⏭️ [ArtifactTabs] Skipping cache save - no merge was performed');
       return;
     }
-
-    // Guard 3.5: NEVER save to BASE artifacts - only UPDATE artifacts should be saved
-    // Base artifacts should preserve their original content
     if (!mergedArtifact.isUpdate) {
-      // /console.log('⏭️ [ArtifactTabs] Skipping cache save - BASE artifacts should not be modified', {
-      //   artifactId: mergedArtifact.id,
-      //   isUpdate: mergedArtifact.isUpdate,
-      // });
       return;
     }
 
-    // Guard 4: Only save if content is different from cached
     const cachedContent = artifactCache.getContent(mergedArtifact.id);
     if (cachedContent?.content === mergedArtifact.content) {
-      //console.log('⏭️ [ArtifactTabs] Skipping cache save - content already cached');
-      return; // Already cached, no need to save
+      return;
     }
 
-    // Guard 5: Prevent duplicate saves within 2 seconds (debounce)
     const lastSaveTime = lastSaveTimestampRef.current.get(mergedArtifact.id) || 0;
     const timeSinceLastSave = Date.now() - lastSaveTime;
     if (timeSinceLastSave < 2000) {
-      //console.log('⏭️ [ArtifactTabs] Skipping cache save - saved recently:', {
-      //  artifactId: mergedArtifact.id,
-      //  timeSinceLastSave,
-      //});
       return;
     }
 
-    // console.log('💾 [ArtifactTabs] Saving merged content to cache:', {
-    //   artifactId: mergedArtifact.id,
-    //   isUpdate: mergedArtifact.isUpdate,
-    //   contentLength: mergedArtifact.content.length,
-    //   isStreaming: isMessageStreaming,
-    // });
-
-    // Update timestamp tracker
     lastSaveTimestampRef.current.set(mergedArtifact.id, Date.now());
-
-    // CRITICAL: Only save to the UPDATE artifact, NEVER to the base artifact
-    // Base artifacts must preserve their original content
     artifactCache.setContent(mergedArtifact.id, mergedArtifact.content);
-
-    // console.log('✅ [ArtifactTabs] Saved merged content to UPDATE artifact only:', {
-    //   updateArtifactId: mergedArtifact.id,
-    //   preservedBaseArtifact: true,
-    // });
   }, [mergedArtifact, _artifacts, isMessageStreaming]);
 
   const lastIdRef = useRef<string | null>(null);
@@ -412,18 +252,14 @@ export default function ArtifactTabs({
   const initializeCache = useCallback(
     async (artifactId: string) => {
       if (artifactId && !cacheInitialized) {
-        console.log('🔄 [ArtifactTabs] Initializing cache for artifact:', artifactId);
-
         try {
           // Load artifact-specific cache from database
           await artifactCache.initWithDatabase(artifactId);
           await artifactCache._loadFromDatabase(artifactId);
           setCacheInitialized(true);
-
-          console.log('✅ [ArtifactTabs] Cache initialized successfully for:', artifactId);
         } catch (error) {
           console.error('❌ [ArtifactTabs] Failed to initialize cache:', error);
-          setCacheInitialized(true); // Still mark as initialized to prevent retries
+          setCacheInitialized(true);
         }
       }
     },
@@ -435,13 +271,11 @@ export default function ArtifactTabs({
       setCurrentCode(undefined);
       initializeCache(artifact.id);
     }
-    console.log('artifact.id', artifact.id, 'lastIdRef.current', lastIdRef.current);
     lastIdRef.current = artifact.id;
   }, [setCurrentCode, artifact.id, initializeCache]);
 
   useEffect(() => {
     async function hydrateCache() {
-      console.log('hydrate cache called', artifact?.id);
       if (artifact?.id) {
         await ensureArtifactCacheHydrated(artifact.id);
         // Now you can safely use artifactCache.getSelection, getContent, etc.
@@ -467,19 +301,11 @@ export default function ArtifactTabs({
   // Update currentCode when artifact content changes DO NOT TOUCH OTHERWISE IT BREAKS UPDATES
   useEffect(() => {
     if (currentCode === undefined) {
-      const updateArtifact = artifact; // could be an update
-
-      // CRITICAL FIX: Only process UPDATE artifacts through merge logic
-      // Base artifacts should use their content directly without merge processing
+      const updateArtifact = artifact;
       if (!updateArtifact.isUpdate) {
-        console.log('ℹ️ [ArtifactTabs] Base artifact - using content directly without merge');
         setCurrentCode(updateArtifact.content);
         return;
       }
-
-      // Only continue with merge logic for UPDATE artifacts
-      // CRITICAL: Update artifacts already have the SAME identifier as their base
-      // Don't split it - just use it directly (splitting would break identifiers with underscores)
       const baseIdentifier = updateArtifact.identifier;
       let originalArtifact: typeof artifact | undefined = undefined;
       if (baseIdentifier && _artifacts && typeof _artifacts === 'object') {
@@ -487,10 +313,6 @@ export default function ArtifactTabs({
           (a) => a && a.identifier === baseIdentifier && !a.isUpdate,
         );
       }
-      console.log('[ArtifactTabs] useEffect: artifact.content:', artifact.content);
-      console.log('[ArtifactTabs] useEffect: currentCode:', currentCode);
-      console.log('[ArtifactTabs] useEffect: baseIdentifier:', baseIdentifier);
-      console.log('[ArtifactTabs] useEffect: originalArtifact:', originalArtifact);
       if (originalArtifact && originalArtifact.content) {
         console.log(
           '🟡🟡🟡 [CALL SITE 3: ArtifactTabs.tsx Line ~315] CALLING applyAllPartialUpdates:',
@@ -514,7 +336,6 @@ export default function ArtifactTabs({
           false, // not streaming
           null, // conversationId not needed for display-only tabs
         );
-        console.log('mergedContent in useEffect', mergedContent);
         setCurrentCode(mergedContent);
       } else {
         setCurrentCode(artifact.content);
@@ -533,27 +354,38 @@ export default function ArtifactTabs({
   }, [mergedArtifact, setCurrentCode, currentCode]);
 
   const { submitMessage } = useSubmitMessage();
-
-  // CRITICAL: Only call getDisplayArtifact when NOT streaming
-  // During streaming, use the artifact as-is to prevent rendering incomplete/duplicate content
   const displayArtifact = isMessageStreaming
     ? artifact
     : artifactCache.getDisplayArtifact(artifact.id, _artifacts || undefined) || artifact;
 
-  // CRITICAL: On page refresh, displayArtifact has the freshly computed merged content
-  // from getDisplayArtifact(), which should take priority over stale mergedArtifact
-  // Use displayArtifact if it has isMerged=true (indicating fresh merge from getDisplayArtifact)
-  // HOWEVER: During streaming and normal operation, use mergedArtifact.content directly
-  const content = mergedArtifact?.content ?? displayArtifact?.content ?? '';
+  let content: string;
 
-  // console.log('🎨 [ArtifactTabs] Content source selection:', {
-  //   mergedArtifactContent: mergedArtifact?.content?.length || 0,
-  //   displayArtifactContent: displayArtifact?.content?.length || 0,
-  //   finalContentLength: content?.length || 0,
-  //   usingMergedArtifact: content === mergedArtifact?.content,
-  //   usingDisplayArtifact: content === displayArtifact?.content,
-  // });
+  if (artifact.isUpdate) {
+    // User clicked on an UPDATE artifact button - show CUMULATIVE merged content (base + all updates up to this point)
+    // Find the base artifact first
+    const baseArtifact = _artifacts
+      ? Object.values(_artifacts).find(
+          (a) => a && !a.isUpdate && a.identifier === artifact.identifier,
+        )
+      : null;
 
+    if (baseArtifact && _artifacts) {
+      // Use applyAllPartialUpdates to compute progressive merge up to this artifact
+      const cumulativeMergedContent = applyAllPartialUpdates(
+        baseArtifact.content || '',
+        _artifacts,
+        artifact.id, // Target artifact ID - this will merge all updates up to and including this one
+        false, // Not streaming
+        null,
+      );
+      content = cumulativeMergedContent || '';
+    } else {
+      // Fallback if base artifact not found
+      content = displayArtifact?.content ?? artifact.content ?? '';
+    }
+  } else {
+    content = artifact.content ?? '';
+  }
   const props = useArtifactProps({ artifact: displayArtifact });
   const files = { ...props.files };
   const fileKey = props.fileKey;

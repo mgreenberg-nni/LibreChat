@@ -11,44 +11,8 @@ import {
   loadConversationIdFromStorage,
   saveArtifactsToStorage,
   loadArtifactsFromStorage,
+  artifactRefreshTriggerState, // Import from store instead of creating here
 } from '~/store/artifacts';
-import { atom, AtomOptions, RecoilState } from 'recoil';
-
-// Extend Window interface to include our atom registry
-declare global {
-  interface Window {
-    __LIBRECHAT_ATOM_REGISTRY__?: Map<string, RecoilState<any>>;
-  }
-}
-
-// Use a global registry to prevent duplicate atoms across HMR reloads
-if (!window.__LIBRECHAT_ATOM_REGISTRY__) {
-  window.__LIBRECHAT_ATOM_REGISTRY__ = new Map();
-}
-
-/**
- * Creates an atom with the given key only if it hasn't been created before
- * This prevents duplicate atom errors during hot module replacement
- */
-function createUniqueAtom<T>(options: AtomOptions<T>): RecoilState<T> {
-  const registry = window.__LIBRECHAT_ATOM_REGISTRY__;
-  if (!registry) {
-    throw new Error('Atom registry not initialized');
-  }
-  if (registry.has(options.key)) {
-    // Return existing atom instead of creating a new one
-    return registry.get(options.key) as RecoilState<T>;
-  }
-  const newAtom = atom(options);
-  registry.set(options.key, newAtom);
-  return newAtom;
-}
-
-// Create our specific atoms
-export const artifactRefreshTriggerState = createUniqueAtom({
-  key: 'artifactRefreshTrigger',
-  default: 0,
-});
 
 export default function useArtifacts() {
   const [activeTab, setActiveTab] = useState('preview');
@@ -317,15 +281,26 @@ export default function useArtifacts() {
 
   // Set current artifact ID to the latest artifact ONLY if not already set,
   // or if the artifact list changes and the currentArtifactId is no longer present.
+  // CRITICAL: This should ONLY run when currentArtifactId is null or invalid,
+  // NOT when user manually selects an artifact button
   useEffect(() => {
     if (orderedArtifactIds.length > 0) {
-      // If currentArtifactId is not set or is not in the list, set to latest
+      // Only auto-select if:
+      // 1. No artifact is selected (currentArtifactId is null), OR
+      // 2. The selected artifact no longer exists in the list
       if (!currentArtifactId || !orderedArtifactIds.includes(currentArtifactId)) {
         const latestArtifactId = orderedArtifactIds[orderedArtifactIds.length - 1];
+        console.log('[useArtifacts] Auto-selecting latest artifact (no valid selection):', {
+          latestArtifactId,
+          reason: !currentArtifactId
+            ? 'No artifact selected'
+            : 'Selected artifact no longer exists',
+          currentArtifactId,
+        });
         setCurrentArtifactId(latestArtifactId);
       }
     }
-  }, [setCurrentArtifactId, orderedArtifactIds, currentArtifactId, artifacts]);
+  }, [setCurrentArtifactId, orderedArtifactIds, currentArtifactId]);
 
   // When switching to an artifactupdate, always trigger a refresh to ensure merge
   useEffect(() => {
@@ -366,7 +341,17 @@ export default function useArtifacts() {
       return;
     }
 
-    setCurrentArtifactId(latestArtifactId);
+    // CRITICAL FIX: Only auto-select latest artifact if no artifact is currently selected
+    // Don't override user's manual selection from clicking a specific artifact button
+    if (!currentArtifactId) {
+      console.log('[useArtifacts] Auto-selecting latest artifact during streaming (no selection)');
+      setCurrentArtifactId(latestArtifactId);
+    } else {
+      console.log('[useArtifacts] User has selected artifact, NOT auto-switching to latest:', {
+        userSelected: currentArtifactId,
+        latest: latestArtifactId,
+      });
+    }
     lastContentRef.current = latestArtifact?.content ?? null;
 
     console.log('latestMessageText', latestMessageText);
@@ -420,31 +405,10 @@ export default function useArtifacts() {
     latestMessageId,
     latestMessageText,
     orderedArtifactIds,
+    currentArtifactId,
     setCurrentArtifactId,
     setRefreshTrigger,
   ]);
-
-  /**
-   * Watch for enclosed artifact pattern during message generation
-   * Optimized: Exits early if already detected, only checks during streaming
-   */
-  useEffect(() => {
-    if (!isSubmitting || hasEnclosedArtifactRef.current) {
-      return;
-    }
-
-    const hasEnclosedArtifact =
-      /:::artifact(?:\{[^}]*\})?(?:\s|\n)*(?:```[\s\S]*?```(?:\s|\n)*)?:::/m.test(
-        latestMessageText.trim(),
-      );
-
-    if (hasEnclosedArtifact) {
-      logger.log('artifacts', 'Enclosed artifact detected during generation, switching to preview');
-      setActiveTab('preview');
-      hasEnclosedArtifactRef.current = true;
-      hasAutoSwitchedToCodeRef.current = false;
-    }
-  }, [isSubmitting, latestMessageText]);
 
   /**
    * Watch for enclosed artifact pattern during message generation

@@ -169,7 +169,7 @@ function MCPPanelContent() {
           serverName={selectedServerNameForEditing}
           fields={serverBeingEdited.config.customUserVars}
           onSave={function (authData: Record<string, string>): void {
-            console.log("authdata", authData);
+            console.log('authdata', authData);
             throw new Error('Function not implemented.');
           }}
           onRevoke={function (): void {
@@ -180,7 +180,7 @@ function MCPPanelContent() {
           serverName={selectedServerNameForEditing}
           fields={serverBeingEdited.config.customUserVars}
           onSave={function (authData: Record<string, string>): void {
-            console.log("authdata", authData);
+            console.log('authdata', authData);
             throw new Error('Function not implemented.');
           }}
           onRevoke={function (): void {

@@ -101,7 +101,7 @@ export default function FilterPrompts({ className = '' }: { className?: string }
       <AnimatedSearchInput
         value={displayName}
         onChange={(e) => {
-          console.log("e.target.value", e.target.value);
+          console.log('e.target.value', e.target.value);
           setDisplayName(e.target.value);
         }}
         isSearching={isSearching}

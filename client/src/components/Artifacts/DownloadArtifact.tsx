@@ -60,7 +60,7 @@ const DownloadArtifact = ({ artifact }: { artifact: Artifact }) => {
       link.click();
       document.body.removeChild(link);
       window.URL.revokeObjectURL(url);
-      
+
       setIsDownloaded(true);
       setTimeout(() => setIsDownloaded(false), 3000);
     } catch (error) {

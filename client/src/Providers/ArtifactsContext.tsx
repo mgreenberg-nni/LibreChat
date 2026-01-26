@@ -29,9 +29,6 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
   const [_artifacts, setVisibleArtifacts] = useRecoilState(store.visibleArtifacts);
 
   useEffect(() => {
-    console.log('🔄 [ArtifactsProvider] Checking for artifacts in conversation');
-
-    // CRITICAL: Get conversationId early
     const currentConversationId = conversation?.conversationId ?? null;
 
     // Check all messages in the conversation for artifacts, not just the latest
@@ -41,20 +38,12 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
       conversation.messages.forEach((message: any) => {
         if (message?.text) {
           const messageArtifacts = extractAllArtifactsFromMessage(message.text, message.messageId);
-          // CRITICAL: Add conversationId to each artifact
           messageArtifacts.forEach((artifact) => {
             artifact.conversationId = currentConversationId;
           });
           allArtifactsFromConversation.push(...messageArtifacts);
         }
       });
-
-      console.log(
-        '🎯 [ArtifactsProvider] Found artifacts from all messages:',
-        allArtifactsFromConversation.length,
-        'conversationId:',
-        currentConversationId,
-      );
 
       if (allArtifactsFromConversation.length > 0) {
         // Group artifacts by base identifier, but keep BOTH original and updated versions
@@ -65,7 +54,7 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
           // For updates, artifact.identifier contains the original base identifier
           // For base artifacts, artifact.identifier is the base identifier
           const baseIdentifier = artifact.identifier || artifact.id;
-          
+
           if (!artifactsByIdentifier.has(baseIdentifier)) {
             artifactsByIdentifier.set(baseIdentifier, []);
           }
@@ -92,23 +81,12 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
         });
 
         const artifactMap = Object.fromEntries(preservedArtifacts.map((a) => [a.id, a]));
-        console.log('💾 [ArtifactsProvider] Keeping both original and updated artifacts:', {
-          total: allArtifactsFromConversation.length,
-          preserved: preservedArtifacts.length,
-          artifacts: preservedArtifacts.map((a) => ({
-            id: a.identifier,
-            title: a.title,
-            isOriginal: !!a.isUpdate,
-            isUpdated: a.isUpdate,
-          })),
-        });
         setArtifacts(artifactMap);
         setVisibleArtifacts(artifactMap);
       }
     }
     // Also check the latest message as a fallback
     else if (latestMessage?.text) {
-      console.log('📝 [ArtifactsProvider] Fallback: checking latest message only');
       const allArtifacts = extractAllArtifactsFromMessage(
         latestMessage.text,
         latestMessage.messageId,
@@ -143,13 +121,6 @@ export function ArtifactsProvider({ children, value }: ArtifactsProviderProps) {
 
   const defaultContextValue = useMemo<ArtifactsContextValue>(() => {
     const isStreamingValue = latestMessage?.unfinished === true;
-    console.log('🔍 [ArtifactsContext] Computing isStreaming:', {
-      latestMessageId: latestMessage?.messageId,
-      unfinished: latestMessage?.unfinished,
-      unfinishedType: typeof latestMessage?.unfinished,
-      isStreamingValue,
-      isSubmitting,
-    });
     return {
       isSubmitting,
       isStreaming: isStreamingValue,

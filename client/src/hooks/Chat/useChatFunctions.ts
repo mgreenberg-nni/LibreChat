@@ -174,9 +174,9 @@ export default function useChatFunctions({
     const endpointsConfig = queryClient.getQueryData<TEndpointsConfig>([QueryKeys.endpoints]);
     const endpointType = getEndpointField(endpointsConfig, endpoint, 'type');
     const iconURL = conversation?.iconURL;
-    console.log('conversation', conversation, endpoint, endpointType);
+    console.log('conversation useChat', conversation, endpoint, endpointType);
 
-  /** This becomes part of the `endpointOption` */
+    /** This becomes part of the `endpointOption` */
     const convo = parseCompactConvo({
       endpoint: endpoint as EndpointSchemaKey,
       endpointType: endpointType as EndpointSchemaKey,

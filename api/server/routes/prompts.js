@@ -107,14 +107,14 @@ router.get('/mcpgroups/:groupId', async (req, res) => {
   const user = req.user;
   const parts = serverName.split(':');
   if (parts) {
-    console.log("parts", parts)
+    console.log('parts', parts);
   }
-  console.log("get group id", req.params);
+  console.log('get group id', req.params);
   try {
     // if (parts) {
     let serverName = parts[0];
     let promptName = parts[1];
-    console.log("mcp?");
+    console.log('mcp?');
     const mcpGroup = await getMCPPromptGroup(serverName, promptName);
 
     if (!mcpGroup) {
@@ -134,18 +134,18 @@ router.get('/mcpgroups/:groupId', async (req, res) => {
  */
 router.get('/mcp/:serverName', async (req, res) => {
   let groupId = req.params.serverName;
-  console.log("groupId", groupId);
+  console.log('groupId', groupId);
   const user = req.user;
   const parts = groupId.split('_mcp_');
   if (parts) {
-    console.log("parts", parts)
+    console.log('parts', parts);
   }
-  console.log("get serverNAME", req.params);
+  console.log('get serverNAME', req.params);
   try {
     // if (parts) {
     let serverName = parts[1];
     let promptName = parts[0];
-    console.log("mcp?");
+    console.log('mcp?');
     const mcpGroup = await getMCPPrompt(serverName, promptName, user.id, groupId);
 
     if (!mcpGroup) {
@@ -356,7 +356,7 @@ const createNewPromptGroup = async (req, res) => {
  */
 const addPromptToGroup = async (req, res) => {
   try {
-    console.log("addPromptToGroup", req.params, req.body);
+    console.log('addPromptToGroup', req.params, req.body);
     const { groupId } = req.params;
     const { prompt } = req.body;
 
@@ -372,9 +372,9 @@ const addPromptToGroup = async (req, res) => {
       author: req.user.id,
       authorName: req.user.name,
     };
-    console.log("saveData", saveData);
+    console.log('saveData', saveData);
     const result = await savePrompt(saveData);
-    console.log("reuslt add prompt", result)
+    console.log('reuslt add prompt', result);
     res.status(200).send(result);
   } catch (error) {
     logger.error(error);

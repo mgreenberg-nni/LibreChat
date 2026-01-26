@@ -77,7 +77,7 @@ export class MCPManager extends UserConnectionManager {
     return toolFunctions;
   }
   public getAppMCPPrompts(): t.LCAvailableMCPPrompts | null {
-    return this.serversRegistry.mcpPrompt!;
+    return registry.mcpPrompt;
   }
 
   /** Returns all available tool functions from all connections available to user */

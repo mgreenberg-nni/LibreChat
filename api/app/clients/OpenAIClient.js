@@ -25,26 +25,14 @@ const {
   validateVisionModel,
   mapModelToAzureConfig,
 } = require('librechat-data-provider');
-const {
-  truncateText,
-  formatMessage,
-  CUT_OFF_PROMPT,
-  titleInstruction,
-  createContextHandlers,
-} = require('./prompts');
-const { configureReasoning } = require('~/server/services/Endpoints/anthropic/helpers');
-const { extractBaseURL, getModelMaxTokens, getModelMaxOutputTokens } = require('~/utils');
 const { encodeAndFormat } = require('~/server/services/Files/images/encode');
 const { formatMessage, createContextHandlers } = require('./prompts');
 const { spendTokens } = require('~/models/spendTokens');
 const { addSpaceIfNeeded } = require('~/server/utils');
 const { handleOpenAIErrors } = require('./tools/util');
-const { summaryBuffer } = require('./memory');
-const { runTitleChain } = require('./chains');
-const { tokenSplit } = require('./document');
+const { OllamaClient } = require('./OllamaClient');
+const { extractBaseURL } = require('~/utils');
 const BaseClient = require('./BaseClient');
-const { createLLM } = require('./llm');
-const { logger } = require('~/config');
 
 class OpenAIClient extends BaseClient {
   constructor(apiKey, options = {}) {
@@ -366,9 +354,18 @@ class OpenAIClient extends BaseClient {
    * @returns {Promise<MongoFile[]>}
    */
   async addImageURLs(message, attachments) {
+    console.log(`🖼️  [addImageURLs] Processing ${attachments.length} attachments`);
+    for (const file of attachments) {
+      console.log(`   - ${file.filename}: embedded=${file.embedded}, height=${file.height}`);
+    }
+
     const { files, image_urls } = await encodeAndFormat(this.options.req, attachments, {
       endpoint: this.options.endpoint,
     });
+
+    console.log(
+      `🖼️  [addImageURLs] Result: ${image_urls.length} image_urls, ${files.length} files`,
+    );
     message.image_urls = image_urls.length ? image_urls : undefined;
     return files;
   }
@@ -409,7 +406,7 @@ class OpenAIClient extends BaseClient {
       this.options.attachments = files;
     }
 
-    if (this.message_file_map) {
+    if (this.message_file_map && !this.contextHandlers) {
       this.contextHandlers = createContextHandlers(
         this.options.req,
         orderedMessages[orderedMessages.length - 1].text,
@@ -454,7 +451,11 @@ class OpenAIClient extends BaseClient {
     });
 
     if (this.contextHandlers) {
+      console.log('🎨 [OpenAIClient] Calling createContext() to retrieve RAG context');
       this.augmentedPrompt = await this.contextHandlers.createContext();
+      console.log(
+        `✅ [OpenAIClient] RAG context length: ${this.augmentedPrompt?.length || 0} chars`,
+      );
       promptPrefix = this.augmentedPrompt + promptPrefix;
     }
 
@@ -613,227 +614,8 @@ class OpenAIClient extends BaseClient {
     return (reply ?? '').trim();
   }
 
-  initializeLLM({
-    model = openAISettings.model.default,
-    modelName,
-    temperature = 0.2,
-    max_tokens,
-    streaming,
-  }) {
-    const modelOptions = {
-      modelName: modelName ?? model,
-      temperature,
-      user: this.user,
-    };
-
-    if (max_tokens) {
-      modelOptions.max_tokens = max_tokens;
-    }
-
-    const configOptions = {};
-
-    if (this.langchainProxy) {
-      configOptions.basePath = this.langchainProxy;
-    }
-
-    if (this.useOpenRouter) {
-      configOptions.basePath = 'https://openrouter.ai/api/v1';
-      configOptions.baseOptions = {
-        headers: {
-          'HTTP-Referer': 'https://librechat.ai',
-          'X-Title': 'LibreChat',
-        },
-      };
-    }
-
-    const { headers } = this.options;
-    if (headers && typeof headers === 'object' && !Array.isArray(headers)) {
-      configOptions.baseOptions = {
-        headers: resolveHeaders({
-          headers: {
-            ...headers,
-            ...configOptions?.baseOptions?.headers,
-          },
-        }),
-      };
-    }
-
-    if (this.options.proxy) {
-      configOptions.httpAgent = new HttpsProxyAgent(this.options.proxy);
-      configOptions.httpsAgent = new HttpsProxyAgent(this.options.proxy);
-    }
-
-    const llm = createLLM({
-      modelOptions,
-      configOptions,
-      openAIApiKey: this.apiKey,
-      azure: this.azure,
-      streaming,
-    });
-
-    return llm;
-  }
-
-  /**
-   * Generates a concise title for a conversation based on the user's input text and response.
-   * Uses either specified method or starts with the OpenAI `functions` method (using LangChain).
-   * If the `functions` method fails, it falls back to the `completion` method,
-   * which involves sending a chat completion request with specific instructions for title generation.
-   *
-   * @param {Object} params - The parameters for the conversation title generation.
-   * @param {string} params.text - The user's input.
-   * @param {string} [params.conversationId] - The current conversationId, if not already defined on client initialization.
-   * @param {string} [params.responseText=''] - The AI's immediate response to the user.
-   *
-   * @returns {Promise<string | 'New Chat'>} A promise that resolves to the generated conversation title.
-   *                            In case of failure, it will return the default title, "New Chat".
-   */
-  async titleConvo({ text, conversationId, responseText = '' }) {
-    const appConfig = this.options.req?.config;
-    this.conversationId = conversationId;
-
-    if (this.options.attachments) {
-      delete this.options.attachments;
-    }
-
-    let title = 'New Chat';
-    const convo = `||>User:
-"${truncateText(text)}"
-||>Response:
-"${JSON.stringify(truncateText(responseText))}"`;
-
-    const { OPENAI_TITLE_MODEL } = process.env ?? {};
-
-    let model = this.options.titleModel ?? OPENAI_TITLE_MODEL ?? openAISettings.model.default;
-    if (model === Constants.CURRENT_MODEL) {
-      model = this.modelOptions.model;
-    }
-
-    const modelOptions = {
-      // TODO: remove the gpt fallback and make it specific to endpoint
-      model,
-      temperature: 0.2,
-      presence_penalty: 0,
-      frequency_penalty: 0,
-      max_tokens: 16,
-    };
-
-    const azureConfig = appConfig?.endpoints?.[EModelEndpoint.azureOpenAI];
-
-    const resetTitleOptions = !!(
-      (this.azure && azureConfig) ||
-      (azureConfig && this.options.endpoint === EModelEndpoint.azureOpenAI)
-    );
-
-    if (resetTitleOptions) {
-      const { modelGroupMap, groupMap } = azureConfig;
-      const {
-        azureOptions,
-        baseURL,
-        headers = {},
-        serverless,
-      } = mapModelToAzureConfig({
-        modelName: modelOptions.model,
-        modelGroupMap,
-        groupMap,
-      });
-
-      this.options.headers = resolveHeaders({ headers });
-      this.options.reverseProxyUrl = baseURL ?? null;
-      this.langchainProxy = extractBaseURL(this.options.reverseProxyUrl);
-      this.apiKey = azureOptions.azureOpenAIApiKey;
-
-      const groupName = modelGroupMap[modelOptions.model].group;
-      this.options.addParams = azureConfig.groupMap[groupName].addParams;
-      this.options.dropParams = azureConfig.groupMap[groupName].dropParams;
-      this.options.forcePrompt = azureConfig.groupMap[groupName].forcePrompt;
-      this.azure = !serverless && azureOptions;
-      if (serverless === true) {
-        this.options.defaultQuery = azureOptions.azureOpenAIApiVersion
-          ? { 'api-version': azureOptions.azureOpenAIApiVersion }
-          : undefined;
-        this.options.headers['api-key'] = this.apiKey;
-      }
-    }
-
-    const titleChatCompletion = async () => {
-      try {
-        modelOptions.model = model;
-
-        if (this.azure) {
-          modelOptions.model = process.env.AZURE_OPENAI_DEFAULT_MODEL ?? modelOptions.model;
-          this.azureEndpoint = genAzureChatCompletion(this.azure, modelOptions.model, this);
-        }
-
-        const instructionsPayload = [
-          {
-            role: this.options.titleMessageRole ?? (this.isOllama ? 'user' : 'system'),
-            content: `Please generate ${titleInstruction}
-
-${convo}
-
-||>Title:`,
-          },
-        ];
-
-        const promptTokens = this.getTokenCountForMessage(instructionsPayload[0]);
-
-        let useChatCompletion = true;
-
-        if (this.options.reverseProxyUrl === CohereConstants.API_URL) {
-          useChatCompletion = false;
-        }
-
-        title = (
-          await this.sendPayload(instructionsPayload, {
-            modelOptions,
-            useChatCompletion,
-            context: 'title',
-          })
-        ).replaceAll('"', '');
-
-        const completionTokens = this.getTokenCount(title);
-
-        await this.recordTokenUsage({ promptTokens, completionTokens, context: 'title' });
-      } catch (e) {
-        logger.error(
-          '[OpenAIClient] There was an issue generating the title with the completion method',
-          e,
-        );
-      }
-    };
-
-    if (this.options.titleMethod === 'completion') {
-      await titleChatCompletion();
-      logger.debug('[OpenAIClient] Convo Title: ' + title);
-      return title;
-    }
-
-    try {
-      this.abortController = new AbortController();
-      const llm = this.initializeLLM({
-        ...modelOptions,
-        conversationId,
-        context: 'title',
-        tokenBuffer: 150,
-      });
-
-      title = await runTitleChain({ llm, text, convo, signal: this.abortController.signal });
-    } catch (e) {
-      if (e?.message?.toLowerCase()?.includes('abort')) {
-        logger.debug('[OpenAIClient] Aborted title generation');
-        return;
-      }
-      logger.error(
-        '[OpenAIClient] There was an issue generating title with LangChain, trying completion method...',
-        e,
-      );
-
-      await titleChatCompletion();
-    }
-
-    logger.debug('[OpenAIClient] Convo Title: ' + title);
-    return title;
+  initializeLLM() {
+    throw new Error('Deprecated');
   }
 
   /**
@@ -1010,6 +792,90 @@ ${convo}
       }
 
       const baseURL = extractBaseURL(this.completionsUrl);
+
+      // Sanitize messages for Groq API - only supports text and image_url content types
+      const isGroq = baseURL && baseURL.includes('groq.com');
+      if (isGroq && this.isChatCompletion && Array.isArray(modelOptions.messages)) {
+        logger.info('[OpenAIClient] 🔍 Detected Groq endpoint, sanitizing message content types');
+        logger.info(
+          '[OpenAIClient] 📝 Total messages before sanitization:',
+          modelOptions.messages.length,
+        );
+
+        modelOptions.messages = modelOptions.messages.map((msg, idx) => {
+          if (!msg.content || !Array.isArray(msg.content)) {
+            logger.debug(`[OpenAIClient] Message ${idx}: Content is string or not array, skipping`);
+            return msg;
+          }
+
+          const originalContent = msg.content;
+          logger.info(
+            `[OpenAIClient] 🔍 Message ${idx} (role: ${msg.role}): Original content parts:`,
+            originalContent.map((p) => ({
+              type: p?.type,
+              hasText: !!p?.text,
+              keys: Object.keys(p || {}),
+            })),
+          );
+
+          // Filter to only text and image_url content types
+          const sanitizedContent = msg.content.filter((part) => {
+            if (typeof part === 'string') {
+              logger.debug(`[OpenAIClient] Message ${idx}: Keeping string part`);
+              return true;
+            }
+            const isTextOrImage =
+              part.type === ContentTypes.TEXT || part.type === ContentTypes.IMAGE_URL;
+            if (!isTextOrImage) {
+              logger.warn(
+                `[OpenAIClient] ⚠️ Message ${idx}: Filtering out unsupported type: ${part.type}`,
+              );
+            }
+            return isTextOrImage;
+          });
+
+          logger.info(
+            `[OpenAIClient] Message ${idx}: Filtered ${originalContent.length} → ${sanitizedContent.length} parts`,
+          );
+
+          // If we filtered everything out, convert to empty string
+          if (sanitizedContent.length === 0) {
+            logger.warn(
+              `[OpenAIClient] ⚠️ Message ${idx}: All content filtered out, using empty string`,
+            );
+            return { ...msg, content: '' };
+          }
+
+          // If only one text part remains, convert to string format
+          if (sanitizedContent.length === 1 && sanitizedContent[0].type === ContentTypes.TEXT) {
+            const textContent =
+              sanitizedContent[0].text || sanitizedContent[0][ContentTypes.TEXT] || '';
+            logger.debug(
+              `[OpenAIClient] Message ${idx}: Converting to string format: "${textContent.substring(0, 50)}..."`,
+            );
+            return {
+              ...msg,
+              content: textContent,
+            };
+          }
+
+          logger.debug(
+            `[OpenAIClient] Message ${idx}: Keeping as array with ${sanitizedContent.length} parts`,
+          );
+          return { ...msg, content: sanitizedContent };
+        });
+
+        logger.info('[OpenAIClient] ✅ Groq sanitization complete');
+      }
+
+      // Add detailed logging for Groq to debug the exact payload
+      if (isGroq && this.isChatCompletion) {
+        logger.info(
+          '[OpenAIClient] 🚀 Final Groq payload - messages:',
+          JSON.stringify(modelOptions.messages, null, 2).substring(0, 2000),
+        );
+      }
+
       logger.debug('[OpenAIClient] chatCompletion', { baseURL, modelOptions });
       const opts = {
         baseURL,
@@ -1257,6 +1123,17 @@ ${convo}
             /* Do nothing here */
           })
           .on('error', (err) => {
+            // Enhanced error logging for Groq
+            if (isGroq) {
+              logger.error('[OpenAIClient] 🔴 Groq API Error:', {
+                message: err?.message,
+                status: err?.status,
+                statusText: err?.statusText,
+                error: err?.error,
+                body: err?.body,
+                stack: err?.stack?.substring(0, 500),
+              });
+            }
             handleOpenAIErrors(err, errorCallback, 'stream');
           })
           .on('finalChatCompletion', async (finalChatCompletion) => {
@@ -1331,6 +1208,17 @@ ${convo}
             ...modelOptions,
           })
           .catch((err) => {
+            // Enhanced error logging for Groq
+            if (isGroq) {
+              logger.error('[OpenAIClient] 🔴 Groq API Error (non-streaming):', {
+                message: err?.message,
+                status: err?.status,
+                statusText: err?.statusText,
+                error: err?.error,
+                body: err?.body,
+                stack: err?.stack?.substring(0, 500),
+              });
+            }
             handleOpenAIErrors(err, errorCallback, 'create');
           });
       }

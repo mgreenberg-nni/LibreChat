@@ -81,7 +81,7 @@ export default function AgentSelect({
 
         agentPrompts.push(prompt);
       });
-      console.log("agentPrompts", agentPrompts);
+      console.log('agentPrompts', agentPrompts);
 
       const formValues: Partial<AgentForm & TAgentCapabilities> = {
         ...capabilities,
@@ -158,11 +158,11 @@ export default function AgentSelect({
       setCurrentAgentId(selectedId);
       localStorage.setItem('agent-selected', selectedId);
       const agent = agentQuery.data;
-      console.log("agentData", agent);
+      console.log('agentData', agent);
       if (!agent) {
         console.warn('Agent not found');
         const agentSelected = localStorage.getItem('agent-selected');
-        console.log("agentSelected", agentSelected);
+        console.log('agentSelected', agentSelected);
         if (agentSelected) {
           setCurrentAgentId(agentSelected);
         }

@@ -323,9 +323,19 @@ const handleAbortError = async (res, req, error, data) => {
     );
   }
 
+  // Check if the request contains files/attachments
+  const hasFiles =
+    req.body?.files?.length > 0 || req.files?.length > 0 || req.body?.file_ids?.length > 0;
+
   let errorText = error?.message?.includes('"type"')
     ? error.message
     : 'An error occurred while processing your request. Please contact the Admin.';
+
+  // User-friendly message for base64 errors when files are attached
+  if (hasFiles) {
+    errorText =
+      'An error occurred while processing images or file attachments. Please try uploading a different file or contact the Admin if the issue persists.';
+  }
 
   if (error?.type === ErrorTypes.INVALID_REQUEST) {
     errorText = `{"type":"${ErrorTypes.INVALID_REQUEST}"}`;

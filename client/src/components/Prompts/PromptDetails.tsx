@@ -27,7 +27,7 @@ const PromptDetails = ({
 }) => {
   const localize = useLocalize();
   const { user } = useAuthContext();
-  console.log("mpc?", mcp, group);
+  console.log('mpc?', mcp, group);
   const mainText = useMemo(() => {
     const initialText =
       mcp == false || !mcp ? group?.productionPrompt?.prompt || '' : mcpPrompt?.description || '';

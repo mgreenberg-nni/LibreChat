@@ -59,9 +59,9 @@ const getMCPTools = async (req, res) => {
 
       if (Object.keys(serverTools).length > 0) {
         // Cache asynchronously without blocking
-        cacheMCPServerTools({ userId, serverName, serverTools }).catch((err) =>
-          logger.error(`[getMCPTools] Failed to cache tools for ${serverName}:`, err),
-        );
+        // cacheMCPServerTools({ userId, serverName, serverTools }).catch((err) =>
+        //   logger.error(`[getMCPTools] Failed to cache tools for ${serverName}:`, err),
+        // );
       }
     }
 

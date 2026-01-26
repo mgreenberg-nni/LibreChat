@@ -70,9 +70,9 @@ export default function AgentConfig() {
   const mcp_prompts = useWatch({ control, name: 'mcp_prompts' });
   const agent_id = useWatch({ control, name: 'id' });
 
-  console.log("tools config", control);
+  console.log('tools config', control);
 
-  console.log("prompts config", mcp_prompts);
+  console.log('prompts config', mcp_prompts);
 
   const setPromptsName = useSetRecoilState(store.promptsName);
   const setPromptsCategory = useSetRecoilState(store.promptsCategory);
@@ -82,7 +82,10 @@ export default function AgentConfig() {
   }, [setPromptsName, setPromptsCategory]);
   const customLink = useCustomLink('/d/prompts/?agentAdd=true', clickCallback);
   const clickHandler = (e: React.MouseEvent<HTMLButtonElement>) => {
-    localStorage.setItem('agent-mcpPrompts', currentMCPPrompts ? JSON.stringify(currentMCPPrompts) : '');
+    localStorage.setItem(
+      'agent-mcpPrompts',
+      currentMCPPrompts ? JSON.stringify(currentMCPPrompts) : '',
+    );
     customLink(e as unknown as React.MouseEvent<HTMLAnchorElement>);
   };
 
@@ -90,10 +93,10 @@ export default function AgentConfig() {
 
   const { data: mcpPrompts = [] } = useGetAllMCPPrompts();
 
-  console.log("mcpPRompts", mcpPrompts);
+  console.log('mcpPRompts', mcpPrompts);
   let currentMCPPrompts: string[] = [];
 
-    console.log("allTools", allTools);
+  // console.log("allTools", allTools);
 
   const mergedFileMap = useMemo(() => {
     const newFileMap = { ...fileMap };
@@ -208,8 +211,8 @@ export default function AgentConfig() {
   const savedPrompts = localStorage.getItem('agent-prompts');
   const selectedPromptIds = mcp_prompts ?? [];
   const visiblePromptIds = new Set(selectedPromptIds);
-  console.log("mcp_prompts", mcp_prompts, selectedPromptIds, selectedPromptIds)
-  console.log("savedPrompts", savedPrompts);
+  console.log('mcp_prompts', mcp_prompts, selectedPromptIds, selectedPromptIds);
+  console.log('savedPrompts', savedPrompts);
   // Check what group parent tools should be shown if any subtool is present
   Object.entries(mcpPrompts ?? {}).forEach(([promptId, promptObj]) => {
     if (
@@ -230,7 +233,7 @@ export default function AgentConfig() {
     }
   });
 
-  console.log("visible prompts:", selectedPromptIds, visiblePromptIds, savedPrompts)
+  console.log('visible prompts:', selectedPromptIds, visiblePromptIds, savedPrompts);
 
   return (
     <>
@@ -315,10 +318,10 @@ export default function AgentConfig() {
             <div className="mb-1">
               {/* // Render all visible IDs (including groups with subtools selected) */}
               {[...visiblePromptIds].map((promptKey, key) => {
-                console.log("add prompt config", key, promptKey)
+                console.log('add prompt config', key, promptKey);
                 if (!mcpPrompts) return null;
                 const agentPrompts = mcpPrompts[promptKey];
-                console.log("agentPrompts", agentPrompts)
+                console.log('agentPrompts', agentPrompts);
                 if (!agentPrompts) return null;
                 currentMCPPrompts.push(agentPrompts);
                 return (

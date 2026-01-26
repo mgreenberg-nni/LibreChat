@@ -14,6 +14,7 @@ export interface Artifact {
   originalIdentifier?: string; // Preserves the base identifier across updates
   language?: string;
   content?: string;
+  snippetContent?: string; // CRITICAL: Original snippet from LLM (before merging)
   title?: string;
   type?: string;
   updatedContent?: string;

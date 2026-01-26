@@ -41,7 +41,7 @@ export const PromptGroupsProvider = ({ children }: { children: ReactNode }) => {
   });
 
   const promptGroupsNav = usePromptGroupsNav(hasAccess);
-  console.log("promptGroupsNav", promptGroupsNav)
+  console.log('promptGroupsNav', promptGroupsNav);
   const { data: allGroupsData, isLoading: isLoadingAll } = useGetAllPromptGroups(undefined, {
     enabled: hasAccess,
     select: (data) => {
@@ -112,7 +112,7 @@ export const PromptGroupsProvider = ({ children }: { children: ReactNode }) => {
         mcpData: mcpPromptsData ?? [],
         mcpIsLoading: mcpIsLoading,
         hasAccess,
-    },
+      },
     };
   }, [promptGroupsNav, allGroupsData, mcpPromptsData, isLoadingAll, hasAccess, mcpIsLoading]);
 
@@ -123,7 +123,7 @@ export const PromptGroupsProvider = ({ children }: { children: ReactNode }) => {
 
 export const usePromptGroupsContext = () => {
   const context = useContext(PromptGroupsContext);
-  console.log('context group', context);
+  // console.log('context group', context);
   if (!context) {
     throw new Error('usePromptGroupsContext must be used within a PromptGroupsProvider');
   }

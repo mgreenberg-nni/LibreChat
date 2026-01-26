@@ -51,7 +51,7 @@ export default function GroupSidePanel({
       )}
     >
       {children}
-       <div className={cn('flex-grow overflow-y-auto', isChatRoute ? '' : 'px-2 md:px-0')}>
+      <div className={cn('flex-grow overflow-y-auto', isChatRoute ? '' : 'px-2 md:px-0')}>
         <List
           groups={promptGroups}
           mcpPrompts={mcpPrompts.mcpData}

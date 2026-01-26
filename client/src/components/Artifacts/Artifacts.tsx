@@ -88,7 +88,7 @@ export default function Artifacts() {
     setCurrentArtifactId,
   } = useArtifacts();
 
-    const handleDragStart = (e: React.PointerEvent) => {
+  const handleDragStart = (e: React.PointerEvent) => {
     setIsDragging(true);
     dragStartY.current = e.clientY;
     dragStartHeight.current = height;
@@ -335,7 +335,7 @@ export default function Artifacts() {
                 )}
               >
                 <Spinner size={24} />
-                </div>
+              </div>
               <div className="flex items-center gap-2">
                 <CopyCodeButton content={displayArtifact.content ?? ''} />
                 {/* Download Button */}
@@ -358,8 +358,8 @@ export default function Artifacts() {
                 />
               </div>
             )}
+          </div>
         </div>
-      </div>
       </div>
     </Tabs.Root>
   );

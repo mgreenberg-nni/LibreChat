@@ -146,7 +146,7 @@ export const getConvoTitle = ({
   currentTitle?: string | null;
   conversationId?: string | null;
 }): string | null | undefined => {
-  console.log("currentTyile", currentTitle)
+  console.log('currentTyile', currentTitle);
   if (
     parentId !== Constants.NO_PARENT &&
     (currentTitle?.toLowerCase().includes('new chat') ?? false)

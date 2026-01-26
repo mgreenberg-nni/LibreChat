@@ -12,7 +12,7 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
   const localize = useLocalize();
   const location = useLocation();
   const setVisible = useSetRecoilState(store.artifactsVisibility);
-  const [_artifacts, setArtifacts] = useRecoilState(store.artifactsState);
+  const [artifacts, setArtifacts] = useRecoilState(store.artifactsState);
   const [currentArtifactId, setCurrentArtifactId] = useRecoilState(store.currentArtifactId);
   const isSelected = artifact?.id === currentArtifactId;
   const [visibleArtifacts, setVisibleArtifacts] = useRecoilState(store.visibleArtifacts);
@@ -22,39 +22,17 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
   const currentConversationId = location.pathname.match(/\/c\/([^/]+)/)?.[1] || null;
 
   const debouncedSetVisibleRef = useRef(
-    debounce(
-      (artifactToSet: Artifact, currentVisible: Record<string, Artifact | undefined> | null) => {
-        // Guard: Only update if the artifact is not already visible or has changed
-        console.log('existingArtifact:', currentVisible, artifactToSet);
-        if (currentVisible) {
-          const existingArtifact = currentVisible[artifactToSet.id];
-          console.log(
-            'existingArtifact content:',
-            existingArtifact?.content,
-            artifactToSet.content,
-          );
-          // if (existingArtifact && existingArtifact.content === artifactToSet.content) {
-          //   console.log(
-          //     'artifacts_visibility',
-          //     'Skipping update - artifact already visible with same content',
-          //     artifactToSet.id,
-          //   );
-          //   return;
-          // }
-        }
-
-        console.log(
-          'artifacts_visibility',
-          'Setting artifact to visible state from Artifact button',
-          artifactToSet,
-        );
-        setVisibleArtifacts((prev) => ({
-          ...prev,
-          [artifactToSet.id]: artifactToSet,
-        }));
-      },
-      750,
-    ),
+    debounce((artifactToSet: Artifact) => {
+      logger.log(
+        'artifacts_visibility',
+        'Setting artifact to visible state from Artifact button',
+        artifactToSet,
+      );
+      setVisibleArtifacts((prev) => ({
+        ...prev,
+        [artifactToSet.id]: artifactToSet,
+      }));
+    }, 750),
   );
 
   useEffect(() => {
@@ -62,12 +40,12 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
       return;
     }
 
-    if (!isArtifactRoute(location.pathname)) {
+    if (!location.pathname.includes('/c/')) {
       return;
     }
 
     const debouncedSetVisible = debouncedSetVisibleRef.current;
-    debouncedSetVisible(artifact, visibleArtifacts);
+    debouncedSetVisible(artifact);
     return () => {
       debouncedSetVisible.cancel();
     };
@@ -83,12 +61,7 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
     <div className="group relative my-4 rounded-xl text-sm text-text-primary">
       {(() => {
         const handleClick = () => {
-          console.log('[ArtifactButton] Click handler called:', {
-            artifactId: artifact.id,
-            isSelected,
-            currentArtifactId,
-            willDeselect: isSelected,
-          });
+          if (!location.pathname.includes('/c/')) return;
 
           if (isSelected) {
             console.log('[ArtifactButton] Deselecting artifact:', artifact.id);
@@ -100,92 +73,21 @@ const ArtifactButton = ({ artifact }: { artifact: Artifact | null }) => {
           console.log('[ArtifactButton] Selecting artifact:', {
             id: artifact.id,
             title: artifact.title,
-          });
-          console.log('🔍 [ArtifactButton] Current artifacts state:', {
-            artifactsStateKeys: Object.keys(_artifacts ?? {}),
-            artifactsCount: Object.keys(_artifacts ?? {}).length,
-            hasClickedArtifact: !!_artifacts?.[artifact.id],
-            clickedArtifactId: artifact.id,
-            artifactConversationId: artifact.conversationId,
-            currentConversationId,
+            artifactExists: !!artifacts?.[artifact.id],
           });
 
-          // CRITICAL: Check if this artifact belongs to the current conversation
-          // Strategy 1: Check if artifact exists in state
-          const artifactExistsInState = _artifacts?.[artifact.id] != null;
-
-          // Strategy 2: Check conversationId match (if available)
-          const conversationIdMatches =
-            !artifact.conversationId || // No conversationId set (legacy artifacts)
-            !currentConversationId || // No current conversation (edge case)
-            artifact.conversationId === currentConversationId;
-
-          // CRITICAL FIX: If artifact exists in visibleArtifacts but not in state,
-          // it might just be a timing issue. Add it to state instead of blocking.
-          if (!artifactExistsInState) {
-            console.warn('⚠️ [ArtifactButton] Artifact not in state - checking conversationId:', {
-              artifactId: artifact.id,
-              artifactConversationId: artifact.conversationId,
-              currentConversationId,
-              conversationIdMatches,
-            });
-
-            // If conversationId matches or is not set, add artifact to state
-            if (conversationIdMatches) {
-              console.log('✅ [ArtifactButton] Adding artifact to state (same conversation):', {
-                artifactId: artifact.id,
-                conversationId: artifact.conversationId || 'not set',
-              });
-
-              setArtifacts((prev) => ({
-                ...prev,
-                [artifact.id]: artifact,
-              }));
-            } else {
-              // conversationId mismatch - truly belongs to different conversation
-              console.warn('⚠️ [ArtifactButton] Artifact belongs to different conversation:', {
-                artifactId: artifact.id,
-                artifactConversationId: artifact.conversationId,
-                currentConversationId,
-                message: 'This artifact belongs to a different conversation.',
-              });
-              return;
-            }
+          // Add artifact to state if missing
+          if (artifacts?.[artifact.id] == null) {
+            console.log('[ArtifactButton] Adding artifact to state:', artifact.id);
+            setArtifacts((prev) => ({
+              ...prev,
+              [artifact.id]: artifact,
+            }));
           }
 
+          // Set as current artifact and open panel
           setCurrentArtifactId(artifact.id);
           setVisible(true);
-
-          // CRITICAL FIX: DO NOT copy visibleArtifacts to artifacts!
-          // visibleArtifacts may contain UPDATE artifacts with MERGED content,
-          // which would contaminate the artifacts state and cause duplication
-          // when applyAllPartialUpdates() runs again.
-          // Instead, only set artifacts if we need to add a NEW artifact
-          if (_artifacts?.[artifact.id] == null) {
-            console.warn('🚨 [ArtifactButton] Artifact not in artifacts state:', artifact.id);
-            console.warn(
-              '⚠️ [ArtifactButton] NOT copying visibleArtifacts to prevent contamination',
-            );
-
-            // SAFER: Only add THIS specific artifact, not all visibleArtifacts
-            // Check if it's a base artifact (not an update) before adding
-            if (!artifact.isUpdate) {
-              console.log('✅ [ArtifactButton] Adding BASE artifact to state:', artifact.id);
-              setArtifacts((prev) => ({
-                ...prev,
-                [artifact.id]: artifact,
-              }));
-            } else {
-              console.warn(
-                '⚠️ [ArtifactButton] Skipping UPDATE artifact - should already be in state:',
-                artifact.id,
-              );
-            }
-          }
-
-          setTimeout(() => {
-            setCurrentArtifactId(artifact.id);
-          }, 15);
         };
 
         const buttonClass = cn(

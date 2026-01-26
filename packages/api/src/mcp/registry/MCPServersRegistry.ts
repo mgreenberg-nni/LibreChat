@@ -21,6 +21,7 @@ class MCPServersRegistry {
   public readonly sharedUserServers = ServerConfigsCacheFactory.create('User', false);
   private readonly privateUserServers: Map<string | undefined, ServerConfigsCache> = new Map();
   private rawConfigs: t.MCPServers = {};
+  public mcpPrompt: t.LCAvailableMCPPrompts | null = null;
 
   /**
    * Stores the raw MCP configuration as a fallback when servers haven't been initialized yet.

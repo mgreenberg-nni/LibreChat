@@ -21,7 +21,7 @@ export function EndpointModelItem({ modelId, endpoint, isSelected }: EndpointMod
   if (endpoint && modelId && isAgentsEndpoint(endpoint.value) && endpoint.agentNames?.[modelId]) {
     modelName = endpoint.agentNames[modelId];
 
-    console.log("endpoint anmes",endpoint);
+    console.log('endpoint anmes', endpoint);
 
     const modelInfo = endpoint?.models?.find((m) => m.name === modelId);
     isGlobal = modelInfo?.isGlobal ?? false;

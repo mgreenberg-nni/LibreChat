@@ -211,6 +211,8 @@ const AgentController = async (req, res, next, initializeClient, addTitle) => {
       },
     };
 
+    console.log('messageOptions', messageOptions);
+
     let response = await client.sendMessage(text, messageOptions);
 
     //removed error as there is no way to add thinking without updating mode modules
@@ -249,22 +251,54 @@ const AgentController = async (req, res, next, initializeClient, addTitle) => {
     conversation.title =
       conversation && !conversation.title ? null : conversation?.title || 'New Chat';
 
-    // Process files if needed (sanitize to remove large text fields before transmission)
-    if (req.body.files && client.options?.attachments) {
-      userMessage.files = [];
-      const messageFiles = new Set(req.body.files.map((file) => file.file_id));
-      for (const attachment of client.options.attachments) {
-        if (messageFiles.has(attachment.file_id)) {
-          userMessage.files.push(sanitizeFileForTransmit(attachment));
+    // Process files if needed
+    console.log('🔍 [AgentController] File repopulation debug:', {
+      hasReqBodyFiles: !!req.body.files,
+      reqBodyFilesCount: req.body.files?.length || 0,
+      reqBodyFiles: req.body.files,
+      hasClientAttachments: !!client.options?.attachments,
+      clientAttachmentsCount: client.options?.attachments?.length || 0,
+      clientAttachments: client.options?.attachments,
+      userMessageFilesBeforeClear: userMessage?.files?.length || 0,
+    });
+
+    // Only process files if we don't already have them or if we need to clean up image_urls
+    if (req.body.files) {
+      // If userMessage already has files, keep them
+      if (!userMessage.files || userMessage.files.length === 0) {
+        // Try to get files from client.options.attachments
+        if (client.options?.attachments) {
+          userMessage.files = [];
+          const messageFiles = new Set(req.body.files.map((file) => file.file_id));
+          for (let attachment of client.options.attachments) {
+            if (messageFiles.has(attachment.file_id)) {
+              userMessage.files.push({ ...attachment });
+            }
+          }
+        } else {
+          // Fall back to req.body.files if attachments aren't available
+          userMessage.files = req.body.files;
         }
       }
       delete userMessage.image_urls;
     }
 
+    console.log('✅ [AgentController] Files after processing:', {
+      filesCount: userMessage?.files?.length || 0,
+      files: userMessage?.files,
+    });
+
     // Only send if not aborted
     if (!abortController.signal.aborted) {
       // Create a new response object with minimal copies
       const finalResponse = { ...response };
+
+      console.log('📤 [AgentController] Sending final event with userMessage:', {
+        messageId: userMessage?.messageId,
+        hasFiles: !!userMessage?.files,
+        filesCount: userMessage?.files?.length || 0,
+        files: userMessage?.files,
+      });
 
       sendEvent(res, {
         final: true,

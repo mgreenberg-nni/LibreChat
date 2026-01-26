@@ -22,7 +22,7 @@ export default function AgentPrompt({
   mcpPrompts?: MCPPromptResponseArray;
   agent_id?: string;
 }) {
-    console.log("mcpPrompots agent prmpt", mcpPrompts, prompt);
+  console.log('mcpPrompots agent prmpt', mcpPrompts, prompt);
   const [isHovering, setIsHovering] = useState(false);
   const [isFocused, setIsFocused] = useState(false);
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
@@ -44,25 +44,25 @@ export default function AgentPrompt({
       (promptValues.length === 0 || promptValues.length !== jsonSavedPrompts.length) &&
       jsonSavedPrompts.length > 0
     ) {
-      console.log("setting values from local storage", jsonSavedPrompts);
+      console.log('setting values from local storage', jsonSavedPrompts);
       setValue('mcp_prompts', jsonSavedPrompts);
     }
   }, [promptValues.length, setValue, jsonSavedPrompts]);
 
   const getSelectedPrompts = () => {
     if (!currentPrompt) return [];
-    console.log("savedPrompts", savedPrompts);
+    console.log('savedPrompts', savedPrompts);
     let formPrompts = getValues('mcp_prompts') || [];
-    console.log("formPrompt1", formPrompts, formPrompts.length);
+    console.log('formPrompt1', formPrompts, formPrompts.length);
     if (formPrompts.length === 0 && savedPrompts) {
       formPrompts = JSON.parse(savedPrompts);
       const jsonSavedPrompts = JSON.parse(savedPrompts);
-      console.log("jsonSavedPrompts", jsonSavedPrompts);
+      console.log('jsonSavedPrompts', jsonSavedPrompts);
       //formPrompts.push(...jsonSavedPrompts);
       //localStorage.removeItem('agent-prompts');
       // savedPrompts = '';
     }
-    console.log("formPrompt 2", formPrompts, currentPrompt.promptKey)
+    console.log('formPrompt 2', formPrompts, currentPrompt.promptKey);
     if (formPrompts) {
       return formPrompts.filter((prompt) => prompt === currentPrompt.promptKey);
     } else {
@@ -71,7 +71,7 @@ export default function AgentPrompt({
   };
 
   const removePrompt = (promptName: string) => {
-    console.log("removePrompt", promptName);
+    console.log('removePrompt', promptName);
     if (promptName) {
       const promptIdToRemove =
         isGroup && currentPrompt.prompts
@@ -95,17 +95,17 @@ export default function AgentPrompt({
       );
       let agentPrompts = JSON.parse(localStorage.getItem('agent-prompts') || '[]');
       agentPrompts = agentPrompts.filter((prompts) => prompts !== promptName);
-      console.log("agentPrompts set Item", agentPrompts);
+      console.log('agentPrompts set Item', agentPrompts);
       localStorage.setItem('agent-prompts', JSON.stringify(agentPrompts));
     }
   };
-  console.log("currentPrompt next to null", currentPrompt)
+  console.log('currentPrompt next to null', currentPrompt);
   if (!currentPrompt) {
     return null;
   }
-console.log("currentPrompt", currentPrompt)
+  console.log('currentPrompt', currentPrompt);
   const selectedPrompts = getSelectedPrompts();
-  console.log("selectedPrompts", selectedPrompts)
+  console.log('selectedPrompts', selectedPrompts);
   return (
     <OGDialog>
       <div

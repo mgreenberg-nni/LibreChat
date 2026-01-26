@@ -28,7 +28,7 @@ function DashGroupAddItemMCPComponent({
   const { data: mcp_prompts } = useGetAllMCPPrompts();
   const groupedPrompts = mcp_prompts;
 
-  console.log("prompts? add item", mcp_prompts, mcpPrompt)
+  console.log('prompts? add item', mcp_prompts, mcpPrompt);
   if (!mcpPrompt.mcpServerName) {
     mcpPrompt.mcpServerName = mcpPrompt.promptKey.split('_mcp_')[1];
   }
@@ -47,24 +47,26 @@ function DashGroupAddItemMCPComponent({
 
   // Use local state for UI, but sync with form state
   let isInstalled = localIsInstalled ?? formIsInstalled;
-   console.log("isInstalled", isInstalled, getValues('mcp_prompts'), mcpPrompt);
+  console.log('isInstalled', isInstalled, getValues('mcp_prompts'), mcpPrompt);
 
   const selectedPromptsArray = selectedPrompts ? JSON.parse(selectedPrompts) : [];
-  console.log("selectedPromptsArray", selectedPromptsArray, selectedPrompts);
-  const matchedSelected = selectedPromptsArray.filter((item) => item.promptKey === mcpPrompt.promptKey);
-console.log("selectedPrompts", selectedPrompts);
-console.log("mcpPrompt.promptKey", mcpPrompt.promptKey)
-console.log("matchedSelected", matchedSelected)
+  console.log('selectedPromptsArray', selectedPromptsArray, selectedPrompts);
+  const matchedSelected = selectedPromptsArray.filter(
+    (item) => item.promptKey === mcpPrompt.promptKey,
+  );
+  console.log('selectedPrompts', selectedPrompts);
+  console.log('mcpPrompt.promptKey', mcpPrompt.promptKey);
+  console.log('matchedSelected', matchedSelected);
 
   if (matchedSelected.length > 0) {
     isInstalled = true;
   }
 
   const selectedAgent = localStorage.getItem('agent-selected');
-  console.log("selectedAgent", selectedAgent);
+  console.log('selectedAgent', selectedAgent);
 
   const watchedPrompts = watch('mcp_prompts');
-  console.log("watchedPrompt", watchedPrompts);
+  console.log('watchedPrompt', watchedPrompts);
 
   // Save to localStorage whenever prompts change
   useEffect(() => {
@@ -127,7 +129,7 @@ console.log("matchedSelected", matchedSelected)
   const handleInstall = (pluginAction: TPluginAction) => {
     const addFunction = () => {
       const installedPromptIds: string[] = getValues('mcp_prompts') || [];
-      console.log("installedPriomptID", installedPromptIds, groupedPrompts, pluginAction);
+      console.log('installedPriomptID', installedPromptIds, groupedPrompts, pluginAction);
       // Add the parent
       installedPromptIds.push(pluginAction.pluginKey);
       setValue('mcp_prompts', Array.from(new Set(installedPromptIds))); // no duplicates just in case
@@ -150,7 +152,7 @@ console.log("matchedSelected", matchedSelected)
   const onRemovePrompt = (mcpName: string, mcpServerName: string) => {
     const promptId = `${mcpName}_mcp_${mcpServerName}`;
     const groupObj = groupedPrompts?.[promptId];
-    console.log("groupObj", groupObj);
+    console.log('groupObj', groupObj);
     const promptIdstoRemove = [promptId];
     if (groupObj && groupObj.length > 0) {
       promptIdstoRemove.push(...groupObj.map((sub) => sub.promptId));
@@ -162,8 +164,9 @@ console.log("matchedSelected", matchedSelected)
         onError: (error: unknown) => handleInstallError(error as TError),
         onSuccess: () => {
           const remainingPromptIds =
-            getValues('mcp_prompts')?.filter((promptId) => !promptIdstoRemove.includes(promptId)) || [];
-          console.log("remainingPromptIds", remainingPromptIds)
+            getValues('mcp_prompts')?.filter((promptId) => !promptIdstoRemove.includes(promptId)) ||
+            [];
+          console.log('remainingPromptIds', remainingPromptIds);
           setValue('mcp_prompts', remainingPromptIds);
           setLocalIsInstalled(false);
         },
@@ -174,7 +177,7 @@ console.log("matchedSelected", matchedSelected)
   const onAddPrompt = (mcpName: string, mcpServerName: string) => {
     const promptId = `${mcpName}_mcp_${mcpServerName}`;
     setShowPluginAuthForm(false);
-    console.log("prompts on add", mcp_prompts[promptId], promptId)
+    console.log('prompts on add', mcp_prompts[promptId], promptId);
     const getAvailablePluginFromKey = mcp_prompts ? mcp_prompts[promptId] : '';
 
     if (getAvailablePluginFromKey) {

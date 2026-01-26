@@ -8,6 +8,41 @@ import type { TStartupConfig } from 'librechat-data-provider';
 import type { ArtifactFiles } from '~/common';
 import { sharedFiles, sharedOptions } from '~/utils/artifacts';
 
+// Custom comparison function for React.memo to ensure re-renders when currentCode changes
+function arePropsEqual(
+  prevProps: {
+    files: ArtifactFiles;
+    fileKey: string;
+    template: SandpackProviderProps['template'];
+    sharedProps: Partial<SandpackProviderProps>;
+    previewRef: MutableRefObject<SandpackPreviewRef>;
+    currentCode?: string;
+    startupConfig?: TStartupConfig;
+  },
+  nextProps: {
+    files: ArtifactFiles;
+    fileKey: string;
+    template: SandpackProviderProps['template'];
+    sharedProps: Partial<SandpackProviderProps>;
+    previewRef: MutableRefObject<SandpackPreviewRef>;
+    currentCode?: string;
+    startupConfig?: TStartupConfig;
+  },
+) {
+  // CRITICAL: Always re-render when currentCode changes (by value, not reference)
+  if (prevProps.currentCode !== nextProps.currentCode) {
+    return false;
+  }
+  // For other props, use shallow comparison
+  return (
+    prevProps.fileKey === nextProps.fileKey &&
+    prevProps.template === nextProps.template &&
+    prevProps.files === nextProps.files &&
+    prevProps.sharedProps === nextProps.sharedProps &&
+    prevProps.startupConfig === nextProps.startupConfig
+  );
+}
+
 export const ArtifactPreview = memo(function ({
   files,
   fileKey,
@@ -33,6 +68,8 @@ export const ArtifactPreview = memo(function ({
     if (!code) {
       return files;
     }
+    // CRITICAL: Always return a NEW object reference when currentCode changes
+    // This ensures React detects the change and re-renders the preview
     return {
       ...files,
       [fileKey]: { code },
@@ -68,4 +105,4 @@ export const ArtifactPreview = memo(function ({
       />
     </SandpackProvider>
   );
-});
+}, arePropsEqual);

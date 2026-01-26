@@ -41,20 +41,20 @@ const providerConfigMap = {
  */
 function getProviderConfig({ provider, appConfig }) {
   let getOptions = providerConfigMap[provider];
-  console.log("getOptions initial", getOptions);
+  console.log('getOptions initial', getOptions);
   let overrideProvider = provider;
   /** @type {TEndpoint | undefined} */
   let customEndpointConfig;
-  console.log("provider", provider, providerConfigMap[provider]);
+  console.log('provider', provider, providerConfigMap[provider]);
   // if(!provider){
   //   provider = 'openAI';
   // }
   if (!getOptions && providerConfigMap[provider.toLowerCase()] != null) {
-    console.log("matched lower case provider");
+    console.log('matched lower case provider');
     overrideProvider = provider.toLowerCase();
     getOptions = providerConfigMap[overrideProvider];
   } else if (!getOptions) {
-    console.log("getOptions not found, checking custom providers");
+    console.log('getOptions not found, checking custom providers');
     customEndpointConfig = getCustomEndpointConfig({ endpoint: provider, appConfig });
     if (!customEndpointConfig) {
       throw new Error(`Provider ${provider} not supported`);
@@ -64,7 +64,7 @@ function getProviderConfig({ provider, appConfig }) {
   }
 
   if (isKnownCustomProvider(overrideProvider) && !customEndpointConfig) {
-      console.log("knwon provider");
+    console.log('knwon provider');
     customEndpointConfig = getCustomEndpointConfig({ endpoint: provider, appConfig });
     if (!customEndpointConfig) {
       throw new Error(`Provider ${provider} not supported`);

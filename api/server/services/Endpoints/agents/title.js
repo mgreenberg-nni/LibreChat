@@ -30,7 +30,7 @@ const addTitle = async (req, { text, response, client }) => {
 
     let titlePromise;
     let abortController = new AbortController();
-    console.log("client.titleConvo", client.titleConvo)
+    console.log('client.titleConvo', client.titleConvo);
     if (client && typeof client.titleConvo === 'function') {
       titlePromise = Promise.race([
         client

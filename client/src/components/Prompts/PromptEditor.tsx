@@ -35,7 +35,7 @@ const PromptEditor: React.FC<Props> = ({ name, mcp, isEditing, promptValue, setI
   const editorMode = useRecoilValue(promptsEditorMode);
   const { dirtyFields } = useFormState({ control: control });
   const { prompt } = dirtyFields as { prompt?: string };
-   console.log("prompt editer", name, isEditing, prompt, promptValue);
+  console.log('prompt editer', name, isEditing, prompt, promptValue);
 
   const EditorIcon = useMemo(() => {
     if (isEditing && prompt?.length == null) {

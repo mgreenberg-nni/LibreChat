@@ -37,15 +37,6 @@ function _sanitizeMergeResult(content: string): string {
     });
   }
 
-  // Log if any fixes were applied
-  if (fixed !== content) {
-    console.log('✅ [SANITIZE] Applied merge artifact fixes:', {
-      originalLength: content.length,
-      fixedLength: fixed.length,
-      charsDiff: fixed.length - content.length,
-    });
-  }
-
   return fixed;
 }
 
@@ -149,19 +140,62 @@ export function applyPartialUpdate(
   // --- NEW HELPERS (dedupe & body replacement) ---
   const isFullDoc = (c: string) => /<!DOCTYPE|<html|<head>|<body>/i.test(c);
   const isSnippet = (c: string) => !isFullDoc(c) && /<p[ >]/i.test(c);
-  const _normalizeSnippet = (c: string) => c.trim().replace(/\n{2,}/g, '\n');
-  const _extractBody = (c: string) => {
-    const start = c.search(/<body[^>]*>/i);
-    const end = c.search(/<\/body>/i);
-    if (start === -1 || end === -1) return null;
-    const bodyTagClose = c.indexOf('>', start) + 1;
-    return {
-      prefix: c.slice(0, bodyTagClose),
-      bodyContent: c.slice(bodyTagClose, end),
-      suffix: c.slice(end),
-    };
+
+  /**
+   * Normalize text for comparison - handles quote escaping and style differences
+   * This helps match originalText from LLM against actual code when there are escaping differences
+   * CRITICAL: Treats \" and " as identical (same for \' and ')
+   */
+  const normalizeForComparison = (text: string): string => {
+    let normalized = text;
+
+    // 1. CRITICAL: Unescape quotes - convert \" to " and \' to '
+    // This makes className=\"text\" match className="text" in the actual code
+    normalized = normalized.replace(/\\"/g, '"'); // \" → "
+    normalized = normalized.replace(/\\'/g, "'"); // \' → '
+    normalized = normalized.replace(/\\\\/g, '\\'); // \\\\ → \\
+
+    // 2. CRITICAL: Expand literal \n strings to actual newlines
+    // This handles template literals where LLM provides "line1\nline2"
+    // that should match actual multi-line code
+    normalized = normalized.replace(/\\n/g, '\n');
+
+    // 3. CRITICAL: Remove malformed wrapping quotes from template literals
+    // LLM sometimes wraps template literals like: "${...}`}" or "\`...\`"
+    // We need to unwrap these to match the actual code structure
+    if (normalized.startsWith('"') && (normalized.includes('${') || normalized.includes('`'))) {
+      // Check for patterns like: "${...}" or "`...`" or "${...`}"
+      if (normalized.match(/^"[\$`].*[`}]"$/)) {
+        console.log('🔧 [NORMALIZATION] Removing malformed template literal wrapping quotes');
+        normalized = normalized.slice(1, -1); // Remove first and last quote
+      }
+    }
+
+    // 4. CRITICAL: Fix malformed template literal endings
+    // LLM sometimes provides: "...}\nhover transition\n`}"
+    // Should be: "...} hover:opacity-80 transition `"
+    // Pattern: ends with \n`}" or \n`} or similar malformed closings
+    if (normalized.match(/\\n[`}]+["']?$/)) {
+      console.log('🔧 [NORMALIZATION] Detected malformed template literal ending');
+      // This is too corrupted - we can't reliably fix it
+      // Instead, we'll try to extract just the core content
+    }
+
+    // 5. Normalize whitespace patterns (spaces vs tabs)
+    normalized = normalized.replace(/\t/g, '  '); // Convert tabs to 2 spaces
+
+    // 6. Normalize line endings (CRLF vs LF)
+    normalized = normalized.replace(/\r\n/g, '\n');
+
+    // 7. CRITICAL: Trim trailing whitespace on each line (but preserve leading indentation structure)
+    // This helps match template literals where LLM might include/exclude trailing spaces
+    normalized = normalized
+      .split('\n')
+      .map((line) => line.trimEnd())
+      .join('\n');
+
+    return normalized;
   };
-  // --- END HELPERS ---
 
   // CRITICAL: Extract base identifier EARLY so it's available for snippet logic
   artifactId = artifactId.toLowerCase();
@@ -172,9 +206,6 @@ export function applyPartialUpdate(
     console.log('No changes detected, skipping update.', artifactId);
     return originalContent;
   }
-  // QUICK full replacement short-circuit
-  const updateRatio = updateContent.length / (originalContent.length || 1);
-  console.log('📊 Update size ratio:', { updateRatio });
 
   // SPECIAL CASE: Original is full doc, incoming is a snippet
   // Check if we have selection context - if yes, use it for precise placement
@@ -203,32 +234,6 @@ export function applyPartialUpdate(
       // Use the precise line/column placement logic below
       // DON'T return here - let it fall through to the line-based merging
     } else {
-      // CRITICAL: NO SELECTION CONTEXT - This happens when:
-      // 1. User makes an update immediately after page refresh (cache not loaded yet)
-      // 2. Selection context was never saved (bug in ArtifactCodeEditor)
-      // 3. Database query failed to load selection context
-      console.error(
-        '❌ [STRICT MODE] Snippet update WITHOUT selection context - REFUSING to merge',
-        {
-          artifactId,
-          updateContent: updateContent.substring(0, 100),
-          action: 'Returning ORIGINAL content - NO APPEND',
-          reason: 'Cannot safely append snippet without knowing exact location',
-          possibleCauses: [
-            '1. Update created before cache loaded from database (timing issue)',
-            '2. Selection context was never saved in ArtifactCodeEditor',
-            '3. Database query failed or returned no results',
-          ],
-          solution: [
-            'Check that loadConversationCache() was called',
-            'Check database has selection_context entries for this conversation',
-            'Try refreshing page and waiting a moment before making updates',
-          ],
-        },
-      );
-
-      // Return original content unchanged - the snippet is stored separately in update artifact
-      // When selection context becomes available (e.g., after cache loads), merge will work
       return originalContent; // STRICT MODE: Don't append without selection!
     }
   }
@@ -253,8 +258,6 @@ export function applyPartialUpdate(
 
   artifactId = artifactId.toLowerCase();
 
-  // CRITICAL FIX: Check if selection cache is empty - this means we're on a fresh page load
-  // and the cache hasn't been hydrated from the database yet
   if (artifactCache._selectionCache.size === 0) {
     // console.warn(
     //   '⚠️ [applyPartialUpdate] Selection cache is EMPTY! This should not happen after cache load.',
@@ -278,19 +281,6 @@ export function applyPartialUpdate(
 
   const allSelectionValues = Array.from(artifactCache._selectionCache.values());
   const allSelectionEntries = Array.from(artifactCache._selectionCache.entries());
-
-  console.log('🔍 [applyPartialUpdate] Cache state:', {
-    artifactId,
-    totalCacheEntries: allSelectionEntries.length,
-    allCacheKeys: allSelectionEntries.map(([key]) => key),
-    allCacheDetails: allSelectionEntries.map(([key, val]) => ({
-      key,
-      artifactId: val.artifactId,
-      startLine: val.startLine,
-      endLine: val.endLine,
-      originalTextPreview: val.originalText?.substring(0, 50),
-    })),
-  });
 
   // Strategy 1: Try cached selection context for this artifact first
   let cachedSelection = artifactCache.getSelection(artifactId);
@@ -321,14 +311,8 @@ export function applyPartialUpdate(
   // Strategy 1.75: Search by identifier substring match (most flexible)
   // This handles cases where the selection key has a timestamp or other suffix
   if (!cachedSelection && (baseIdentifier || artifactId)) {
-    const _searchIdentifier = baseIdentifier || artifactId.split('_update')[0];
-
-    // CRITICAL: Extract the update index from the artifactId to match the CORRECT selection
-    // Each update (update0, update1, update2...) should have its OWN selection context
     const updateIndexMatch = artifactId.match(/_update(\d+)_/);
     const updateIndex = updateIndexMatch ? parseInt(updateIndexMatch[1], 10) : null;
-
-    // CRITICAL FIX: Match selection EXACTLY by artifact ID - no fuzzy matching!
     // Fuzzy matching can cause update0's selection to be used for update1
     const exactMatch = allSelectionEntries.find(([key, _val]) => {
       return key.toLowerCase() === artifactId.toLowerCase();
@@ -336,17 +320,6 @@ export function applyPartialUpdate(
 
     if (exactMatch) {
       cachedSelection = exactMatch[1];
-      console.log('✅✅✅ [applyPartialUpdate] EXACT MATCH FOUND for artifact ID:', {
-        requestedArtifactId: artifactId,
-        matchedKey: exactMatch[0],
-        startLine: cachedSelection.startLine,
-        endLine: cachedSelection.endLine,
-        startColumn: cachedSelection.startColumn,
-        endColumn: cachedSelection.endColumn,
-        originalTextPreview: cachedSelection.originalText?.substring(0, 100),
-        updatedTextPreview: cachedSelection.updatedText?.substring(0, 100),
-        timestamp: cachedSelection.timestamp,
-      });
     } else if (updateIndex !== null) {
       // Strategy 1.6: If exact match failed but this is an update artifact,
       // try searching for selections with the same base identifier but different update indices
@@ -356,9 +329,6 @@ export function applyPartialUpdate(
         requestedUpdateIndex: updateIndex,
         allAvailableKeys: allSelectionEntries.map(([key]) => key),
       });
-
-      // Extract the base pattern (everything except the update index)
-      const _basePattern = artifactId.replace(/_update\d+_/, '_update{N}_');
 
       // Try update indices from 0 to 10 (should cover most cases)
       for (let tryIndex = 0; tryIndex <= 10; tryIndex++) {
@@ -417,17 +387,6 @@ export function applyPartialUpdate(
 
   // Strategy 2: Search allSelectionEntries for any match
   if (!cachedSelection && allSelectionEntries.length > 0) {
-    console.log('🔍 Strategy 2: Searching allSelectionEntries for match:', {
-      targetArtifactId: artifactId,
-      totalEntries: allSelectionEntries.length,
-      allFileKeys: allSelectionEntries.map(([key, details]) => ({
-        cacheKey: key,
-        fileKey: details.fileKey,
-        fileKeyLower: details.fileKey.toLowerCase(),
-        matches: details.fileKey.toLowerCase() === artifactId,
-      })),
-    });
-
     const selectionEntryValue = allSelectionEntries.find(
       ([key]) => key.replace(/\s+/g, '_').toLowerCase() === artifactId,
     );
@@ -454,27 +413,9 @@ export function applyPartialUpdate(
     console.log('No cached selection found, searching allSelectionValues...', allSelectionValues);
     // Try to find a selection context in allSelectionValues for this artifactId
     cachedSelection = allSelectionValues.find((cache) => cache.artifactId === artifactId);
-
-    // CRITICAL: If we still don't have a selection, DON'T use count-based fallback
-    // This is unreliable and can cause incorrect merges
-    // if (!cachedSelection) {
-    //   console.warn(
-    //     '⚠️⚠️⚠️ [Strategy 3] NO SELECTION FOUND - Returning original content without merge',
-    //     {
-    //       artifactId,
-    //       count,
-    //       allSelectionValuesCount: allSelectionValues.length,
-    //       availableArtifactIds: allSelectionValues.map((v) => v.artifactId),
-    //       action: 'SKIPPING MERGE - No valid selection context',
-    //     },
-    //   );
-    //   // Return original content unchanged to prevent incorrect merges
-    //   return updateContent;
-    // }
   }
 
   // Strategy 4: Try previous artifact as fallback
-  // CRITICAL: Only use this for REFRESH scenarios, NOT for chained updates during streaming
   // For chained updates, each update MUST have its own selection context
   if (!cachedSelection && artifacts && !isUpdateArtifact) {
     console.log(
@@ -487,15 +428,6 @@ export function applyPartialUpdate(
     const sortedArtifacts = artifactArray
       .filter((a) => a.id !== artifactId) // Exclude current artifact
       .sort((a, b) => a.lastUpdateTime - b.lastUpdateTime); // Oldest first
-
-    console.log('📋 [Strategy 4] Sorted artifacts (oldest to newest):', {
-      total: sortedArtifacts.length,
-      artifacts: sortedArtifacts.map((a) => ({
-        id: a.id,
-        time: a.lastUpdateTime,
-        isUpdate: a.isUpdate,
-      })),
-    });
 
     // Find the artifact that came just before the current one
     const currentArtifact = artifactArray.find((a) => a.id === artifactId);
@@ -539,35 +471,14 @@ export function applyPartialUpdate(
     typeof cachedSelection.startColumn !== 'number' ||
     typeof cachedSelection.endColumn !== 'number'
   ) {
-    console.warn('⚠️ NO VALID SELECTION - Will attempt merge anyway', {
-      artifactId,
-      isUpdateArtifact,
-      hasCachedSelection: !!cachedSelection,
-      selectionDetails: cachedSelection
-        ? {
-            startLine: cachedSelection.startLine,
-            startLineType: typeof cachedSelection.startLine,
-            endLine: cachedSelection.endLine,
-            endLineType: typeof cachedSelection.endLine,
-            startColumn: cachedSelection.startColumn,
-            startColumnType: typeof cachedSelection.startColumn,
-            endColumn: cachedSelection.endColumn,
-            endColumnType: typeof cachedSelection.endColumn,
-            artifactId: cachedSelection.artifactId,
-            fileKey: cachedSelection.fileKey,
-            originalText: cachedSelection.originalText?.substring(0, 100),
-          }
-        : 'NO SELECTION OBJECT',
-      allCachedKeys: Array.from(artifactCache._selectionCache.keys()),
-    });
     return originalContent; // Keep base unchanged - snippet is in update artifact
   }
 
   // --- Precise merging using line and column ---
-  const startLine = cachedSelection.startLine;
-  const endLine = cachedSelection.endLine;
-  const startColumn = cachedSelection.startColumn;
-  const endColumn = cachedSelection.endColumn;
+  let startLine = cachedSelection.startLine;
+  let endLine = cachedSelection.endLine;
+  let startColumn = cachedSelection.startColumn;
+  let endColumn = cachedSelection.endColumn;
   const lines = originalContent.split('\n');
   if (typeof updateContent === 'undefined') return originalContent;
   const updateLines = updateContent.split('\n');
@@ -656,18 +567,16 @@ export function applyPartialUpdate(
       // CRITICAL: Check if originalText is too generic or empty
       let originalText = cachedSelection.originalText;
 
-      // 🔧 CRITICAL FIX: Parse/unescape originalText if it contains escaped characters
-      // The LLM sometimes provides selection context with escaped newlines like "\n" instead of actual newlines
-      // We need to convert: "text\nmore text" → "text
-      // more text"
-      // IMPORTANT: Check for single backslash (the literal string contains \n as two chars)
+      // 🔧 CRITICAL FIX: Apply normalizeForComparison() to handle ALL escaping issues
+      // This includes: \", \', \\, string concatenation, and whitespace normalization
+      // MUST be done BEFORE any matching operations
       const hasEscapedNewlines = originalText.indexOf('\\n') !== -1;
       const hasEscapedQuotes =
         originalText.indexOf('\\"') !== -1 || originalText.indexOf("\\'") !== -1;
       const hasStringConcat = originalText.includes("' + '");
 
       if (hasEscapedNewlines || hasEscapedQuotes || hasStringConcat) {
-        console.warn('⚠️ [PARSING] originalText contains escaped characters - parsing...', {
+        console.warn('⚠️ [PARSING] originalText contains escaped characters - normalizing...', {
           rawOriginalText: originalText.substring(0, 200),
           hasEscapedNewlines,
           hasEscapedQuotes,
@@ -680,13 +589,13 @@ export function applyPartialUpdate(
         // Remove quotes at start/end if present (e.g., "text" -> text)
         parsedText = parsedText.replace(/^["']|["']$/g, '');
 
-        // Unescape special characters
+        // Unescape special characters (including newlines)
         parsedText = parsedText.replace(/\\n/g, '\n'); // \n -> actual newline
-        parsedText = parsedText.replace(/\\"/g, '"'); // \" -> "
-        parsedText = parsedText.replace(/\\'/g, "'"); // \' -> '
-        parsedText = parsedText.replace(/\\\\/g, '\\'); // \\ -> \
 
-        console.log('✅ [PARSING] Converted string syntax to actual text:', {
+        // NOW apply normalizeForComparison to handle quotes and other escaping
+        parsedText = normalizeForComparison(parsedText);
+
+        console.log('✅ [PARSING] Normalized text with normalizeForComparison():', {
           before: originalText.substring(0, 100),
           after: parsedText.substring(0, 100),
           beforeLength: originalText.length,
@@ -695,15 +604,30 @@ export function applyPartialUpdate(
 
         originalText = parsedText;
 
-        // Update the cached selection with parsed text for future searches
+        // Update the cached selection with normalized text for future searches
         cachedSelection = {
           ...cachedSelection,
           originalText: parsedText,
         };
+      } else {
+        // CRITICAL: Even if no escaped newlines/quotes detected, STILL normalize
+        // This catches cases where the detection fails but escaping is present
+        const normalizedText = normalizeForComparison(originalText);
+        if (normalizedText !== originalText) {
+          console.warn('⚠️ [NORMALIZATION] Applied normalizeForComparison() without detection:', {
+            before: originalText.substring(0, 100),
+            after: normalizedText.substring(0, 100),
+          });
+          originalText = normalizedText;
+          cachedSelection = {
+            ...cachedSelection,
+            originalText: normalizedText,
+          };
+        }
       }
 
       // ENHANCED: More comprehensive generic text detection
-      const commonGenericPatterns = [
+      const _commonGenericPatterns = [
         '',
         '</div>',
         '<div>',
@@ -1335,31 +1259,289 @@ export function applyPartialUpdate(
           let globalStartColumn = -1;
           let globalEndColumn = -1;
 
-          // Try to find it anywhere in the file
+          // UNIFIED INTELLIGENT FUZZY MATCHER
+          // Consolidates all fuzzy matching strategies into one intelligent system
+          const intelligentFuzzyMatch = (
+            line: string,
+            searchLine: number,
+            originalText: string,
+          ):
+            | { found: false }
+            | {
+                found: true;
+                startLine: number;
+                endLine: number;
+                startColumn: number;
+                endColumn: number;
+                matchType: string;
+                needsMultiLineExtension?: boolean;
+              } => {
+            // Strategy 1: Exact match (fastest)
+            const exactMatch = line.indexOf(originalText);
+            if (exactMatch !== -1) {
+              return {
+                found: true,
+                startLine: searchLine,
+                endLine: searchLine,
+                startColumn: exactMatch,
+                endColumn: exactMatch + originalText.length,
+                matchType: 'EXACT',
+              };
+            }
+
+            // Only apply fuzzy matching for strings >= 15 characters
+            if (originalText.trim().length < 15) {
+              return { found: false };
+            }
+
+            const trimmedOriginal = originalText.trim();
+            const normalizedOriginal = normalizeForComparison(trimmedOriginal);
+
+            // Strategy 2: Normalized match (handles quotes/escaping)
+            const normalizedLine = normalizeForComparison(line);
+            const normalizedMatch = normalizedLine.indexOf(normalizedOriginal);
+            if (normalizedMatch !== -1) {
+              const startCol = line.indexOf(line.trim());
+              return {
+                found: true,
+                startLine: searchLine,
+                endLine: searchLine,
+                startColumn: startCol,
+                endColumn: line.length,
+                matchType: 'NORMALIZED',
+              };
+            }
+
+            // Strategy 3: Prefix match (handles truncated text)
+            if (trimmedOriginal.length >= 20 && line.trim().startsWith(trimmedOriginal)) {
+              const startCol = line.indexOf(line.trim());
+              return {
+                found: true,
+                startLine: searchLine,
+                endLine: searchLine,
+                startColumn: startCol,
+                endColumn: line.length,
+                matchType: 'PREFIX',
+              };
+            }
+
+            // Strategy 4: Contains match (handles partial attribute values)
+            if (trimmedOriginal.length >= 20 && line.includes(trimmedOriginal)) {
+              const matchIndex = line.indexOf(trimmedOriginal);
+              let endColumn = matchIndex + trimmedOriginal.length;
+
+              // Extend to closing quote if this is an attribute
+              const attributeMatch = trimmedOriginal.match(/^(\w+)="(.*)$/);
+              if (attributeMatch) {
+                const afterMatch = line.substring(endColumn);
+                const closingQuote = afterMatch.indexOf('"');
+                if (closingQuote !== -1) {
+                  endColumn += closingQuote + 1;
+                }
+              }
+
+              return {
+                found: true,
+                startLine: searchLine,
+                endLine: searchLine,
+                startColumn: matchIndex,
+                endColumn: endColumn,
+                matchType: 'CONTAINS',
+              };
+            }
+
+            // Strategy 5: Attribute pattern match (handles truncated attributes)
+            const endsWithQuote = trimmedOriginal.endsWith('"');
+            const hasAttributePattern = /(\w+)="[^"]*"$/.test(trimmedOriginal);
+            if (endsWithQuote && hasAttributePattern) {
+              const attrMatch = trimmedOriginal.match(/(\w+)="([^"]*)"$/);
+              if (attrMatch) {
+                const [, attrName, partialValue] = attrMatch;
+                const attrPattern = new RegExp(
+                  `${attrName}="[^"]*${partialValue.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}[^"]*"`,
+                );
+                const match = line.match(attrPattern);
+                if (match && match.index !== undefined) {
+                  return {
+                    found: true,
+                    startLine: searchLine,
+                    endLine: searchLine,
+                    startColumn: match.index,
+                    endColumn: match.index + match[0].length,
+                    matchType: 'TRUNCATED_ATTR',
+                  };
+                }
+              }
+            }
+
+            // Strategy 6: CSS class pattern match (handles partial CSS classes)
+            const cssPattern =
+              /(bg-\w+-\d+|text-\w+|hover:\S+|rounded-\w+|shadow\w*|transition|font-\w+|py-\d+|px-\d+|opacity-\d+)/g;
+            const originalClasses = trimmedOriginal.match(cssPattern);
+            if (originalClasses && originalClasses.length >= 2) {
+              const normalizedOrigClasses = originalClasses.map((c) =>
+                c
+                  .replace(/^hover:/, '')
+                  .replace(/"/g, '')
+                  .trim(),
+              );
+              const lineClasses = line.match(cssPattern);
+              if (lineClasses && lineClasses.length >= normalizedOrigClasses.length) {
+                const normalizedLineClasses = lineClasses.map((c) =>
+                  c
+                    .replace(/^hover:/, '')
+                    .replace(/"/g, '')
+                    .trim(),
+                );
+                let matchCount = 0;
+                for (const origClass of normalizedOrigClasses) {
+                  if (
+                    normalizedLineClasses.some(
+                      (lc) => lc.includes(origClass) || origClass.includes(lc),
+                    )
+                  ) {
+                    matchCount++;
+                  }
+                }
+                if (matchCount / normalizedOrigClasses.length >= 0.7) {
+                  // CRITICAL: For CSS patterns in strings, find the EXACT string boundaries
+                  // Don't search for brackets - just find where the quoted string ends
+                  // Pattern: ? "bg-cyan-500 hover:bg-cyan-400 text-white"
+                  const ternaryMatch = line.match(/[?:]\s*"([^"]*)"/);
+                  if (ternaryMatch && ternaryMatch.index !== undefined) {
+                    // Found a ternary with quoted string containing CSS classes
+                    const matchStart = ternaryMatch.index;
+                    const matchEnd = matchStart + ternaryMatch[0].length;
+
+                    return {
+                      found: true,
+                      startLine: searchLine,
+                      endLine: searchLine,
+                      startColumn: matchStart,
+                      endColumn: matchEnd,
+                      matchType: 'CSS_PARTIAL',
+                    };
+                  }
+
+                  // Fallback: className attribute
+                  const classStart = line.indexOf('className=');
+                  if (classStart !== -1) {
+                    return {
+                      found: true,
+                      startLine: searchLine,
+                      endLine: searchLine,
+                      startColumn: classStart,
+                      endColumn: line.length,
+                      matchType: 'CSS_PARTIAL',
+                      needsMultiLineExtension: true,
+                    };
+                  }
+                }
+              }
+            }
+
+            // Strategy 7: Template literal pattern match (handles malformed templates)
+            const looksLikeTemplate =
+              (trimmedOriginal.includes('${') || trimmedOriginal.includes('`')) &&
+              (trimmedOriginal.includes('\\n') || trimmedOriginal.includes('\\"'));
+            if (looksLikeTemplate && trimmedOriginal.length >= 30) {
+              let coreContent = trimmedOriginal
+                .replace(/^["']|["']$/g, '')
+                .replace(/\\n[`}]+["']?$/g, '');
+              coreContent = coreContent.replace(/\\n/g, '\n').replace(/\\"/g, '"');
+
+              const patterns: string[] = [];
+              const comparisonMatch = coreContent.match(/(\w+)\s*===\s*["']([^"']+)["']/);
+              if (comparisonMatch)
+                patterns.push(`${comparisonMatch[1]}\\s*===\\s*["']${comparisonMatch[2]}["']`);
+
+              const includesMatch = coreContent.match(
+                /["']([^"']*)['"]\s*\.\s*includes\s*\(\s*(\w+)\s*\)/,
+              );
+              if (includesMatch)
+                patterns.push(
+                  `["']${includesMatch[1]}["']\\s*\\.\\s*includes\\s*\\(\\s*${includesMatch[2]}\\s*\\)`,
+                );
+
+              const cssMatch = coreContent.match(/(bg-\w+-\d+|text-\w+)/g);
+              if (cssMatch && cssMatch.length >= 2) patterns.push(cssMatch.slice(0, 2).join('.*'));
+
+              if (patterns.length >= 2) {
+                const combinedPattern = new RegExp(patterns.join('.*'), 'i');
+                if (combinedPattern.test(line)) {
+                  const classNameStart = line.indexOf('className=');
+                  if (classNameStart !== -1) {
+                    return {
+                      found: true,
+                      startLine: searchLine,
+                      endLine: searchLine,
+                      startColumn: classNameStart,
+                      endColumn: line.length,
+                      matchType: 'TEMPLATE_PATTERN',
+                      needsMultiLineExtension: true,
+                    };
+                  }
+                }
+              }
+            }
+
+            return { found: false };
+          };
+
+          // Try to find it anywhere in the file using intelligent fuzzy matching
           for (let searchLine = 0; searchLine < lines.length; searchLine++) {
             if (cachedSelection.originalText.indexOf('\n') === -1) {
               // Single-line text
               const line = lines[searchLine];
-              const columnIndex = line.indexOf(cachedSelection.originalText);
-              if (columnIndex !== -1) {
-                globalStartLine = searchLine;
-                globalEndLine = searchLine;
-                globalStartColumn = columnIndex;
-                globalEndColumn = columnIndex + cachedSelection.originalText.length;
+              const matchResult = intelligentFuzzyMatch(
+                line,
+                searchLine,
+                cachedSelection.originalText,
+              );
+
+              if (matchResult.found) {
+                globalStartLine = matchResult.startLine;
+                globalEndLine = matchResult.endLine;
+                globalStartColumn = matchResult.startColumn;
+                globalEndColumn = matchResult.endColumn;
+
+                // Handle multi-line extensions for CSS/template patterns
+                if (matchResult.needsMultiLineExtension) {
+                  // Search forward to find closing bracket/backtick
+                  for (
+                    let endSearchLine = searchLine;
+                    endSearchLine < Math.min(searchLine + 15, lines.length);
+                    endSearchLine++
+                  ) {
+                    const endLine = lines[endSearchLine];
+                    const closingIndex = endLine.search(/[`})\]]/);
+                    if (closingIndex !== -1) {
+                      globalEndLine = endSearchLine;
+                      globalEndColumn = closingIndex + 1;
+                      break;
+                    }
+                  }
+                }
+
                 globalFoundMatch = true;
-                console.log('✅ [GLOBAL SEARCH] Found originalText at line', searchLine);
+                console.log(
+                  `✅ [INTELLIGENT FUZZY MATCH - ${matchResult.matchType}] Found at line ${searchLine}`,
+                );
                 break;
               }
+              // All fuzzy matching logic is now handled by intelligentFuzzyMatch above
             } else {
               // Multi-line text
-              const textLines = cachedSelection.originalText.split('\n');
+              // CRITICAL: Normalize originalText to handle literal \n strings before splitting
+              const normalizedOriginalText = normalizeForComparison(cachedSelection.originalText);
+              const textLines = normalizedOriginalText.split('\n');
               const searchEndLine = Math.min(lines.length - 1, searchLine + textLines.length - 1);
 
               // Build potential match
               const potentialLines = lines.slice(searchLine, searchEndLine + 1);
               const potentialMatch = potentialLines.join('\n');
 
-              if (potentialMatch === cachedSelection.originalText) {
+              if (potentialMatch === normalizedOriginalText) {
                 // Exact match found
                 globalStartLine = searchLine;
                 globalEndLine = searchEndLine;
@@ -1371,9 +1553,9 @@ export function applyPartialUpdate(
                   searchLine,
                 );
                 break;
-              } else if (potentialMatch.includes(cachedSelection.originalText)) {
+              } else if (potentialMatch.includes(normalizedOriginalText)) {
                 // Text found but need to calculate exact position
-                const matchStart = potentialMatch.indexOf(cachedSelection.originalText);
+                const matchStart = potentialMatch.indexOf(normalizedOriginalText);
                 const beforeMatch = potentialMatch.substring(0, matchStart);
                 const newlinesBefore = (beforeMatch.match(/\n/g) || []).length;
 
@@ -1384,7 +1566,7 @@ export function applyPartialUpdate(
                 const textLineCount = textLines.length;
                 if (textLineCount === 1) {
                   globalEndLine = globalStartLine;
-                  globalEndColumn = globalStartColumn + cachedSelection.originalText.length;
+                  globalEndColumn = globalStartColumn + normalizedOriginalText.length;
                 } else {
                   globalEndLine = globalStartLine + textLineCount - 1;
                   globalEndColumn = textLines[textLines.length - 1].length;
@@ -1402,11 +1584,74 @@ export function applyPartialUpdate(
                   extracted = [firstPart, ...middleParts, lastPart].join('\n');
                 }
 
-                if (extracted === cachedSelection.originalText) {
+                if (extracted === normalizedOriginalText) {
                   globalFoundMatch = true;
                   console.log(
                     '✅ [GLOBAL SEARCH] Found originalText with calculated coordinates at line',
                     globalStartLine,
+                  );
+                  break;
+                }
+              }
+
+              // FUZZY MATCH for multi-line: Check if first line starts with originalText first line
+              // Require at least 20 characters in the first line to ensure uniqueness
+              if (!globalFoundMatch && normalizedOriginalText.trim().length >= 20) {
+                const originalFirstLine = textLines[0].trim();
+                const actualFirstLine = lines[searchLine]?.trim() || '';
+
+                if (
+                  actualFirstLine.length > 0 &&
+                  originalFirstLine.length >= 20 &&
+                  actualFirstLine.startsWith(originalFirstLine)
+                ) {
+                  // Found a fuzzy match - use full lines
+                  globalStartLine = searchLine;
+                  globalEndLine = Math.min(lines.length - 1, searchLine + textLines.length - 1);
+                  globalStartColumn = 0;
+                  globalEndColumn = lines[globalEndLine]?.length || 0;
+                  globalFoundMatch = true;
+                  console.log(
+                    '✅ [FUZZY MULTI-LINE SEARCH] Found multi-line text starting with originalText at line',
+                    searchLine,
+                    {
+                      originalFirstLineLength: originalFirstLine.length,
+                      actualFirstLineLength: actualFirstLine.length,
+                      match: 'PREFIX',
+                      expectedLines: textLines.length,
+                      minimumLength: 20,
+                    },
+                  );
+                  break;
+                }
+
+                // FUZZY MATCH 2 for multi-line: Normalize and compare
+                const normalizedOriginalFirstLine = normalizeForComparison(originalFirstLine);
+                const normalizedActualFirstLine = normalizeForComparison(actualFirstLine);
+
+                if (
+                  actualFirstLine.length > 0 &&
+                  normalizedOriginalFirstLine.length >= 20 &&
+                  (normalizedActualFirstLine.startsWith(normalizedOriginalFirstLine) ||
+                    normalizedActualFirstLine.includes(normalizedOriginalFirstLine))
+                ) {
+                  // Found a normalized fuzzy match
+                  globalStartLine = searchLine;
+                  globalEndLine = Math.min(lines.length - 1, searchLine + textLines.length - 1);
+                  globalStartColumn = 0;
+                  globalEndColumn = lines[globalEndLine]?.length || 0;
+                  globalFoundMatch = true;
+                  console.log(
+                    '✅ [FUZZY MULTI-LINE SEARCH - NORMALIZED] Found multi-line text with normalized match at line',
+                    searchLine,
+                    {
+                      originalFirstLine: originalFirstLine.substring(0, 50),
+                      normalizedOriginalFirstLine: normalizedOriginalFirstLine.substring(0, 50),
+                      actualFirstLine: actualFirstLine.substring(0, 50),
+                      normalizedActualFirstLine: normalizedActualFirstLine.substring(0, 50),
+                      match: 'NORMALIZED',
+                      expectedLines: textLines.length,
+                    },
                   );
                   break;
                 }
@@ -1430,17 +1675,8 @@ export function applyPartialUpdate(
               },
             });
 
-            // Update coordinates to the actual location
-            cachedSelection = {
-              ...cachedSelection,
-              startLine: globalStartLine,
-              endLine: globalEndLine,
-              startColumn: globalStartColumn,
-              endColumn: globalEndColumn,
-            };
-
-            // CRITICAL: Check if we're about to create a duplication
-            // Extract what's currently at the CORRECTED coordinates
+            // CRITICAL: Extract what's currently at the CORRECTED coordinates
+            // This is the ACTUAL text that exists in the artifact
             const currentLines = originalContent.split('\n');
             let currentTextAtCoords = '';
 
@@ -1453,6 +1689,18 @@ export function applyPartialUpdate(
               const middleParts = currentLines.slice(globalStartLine + 1, globalEndLine);
               currentTextAtCoords = [firstPart, ...middleParts, lastPart].join('\n');
             }
+
+            // CRITICAL FIX: Update cachedSelection.originalText to match what was actually found
+            // This is essential when fuzzy matching extends truncated attributes
+            // e.g., "hover" becomes "hover:opacity-80"
+            cachedSelection = {
+              ...cachedSelection,
+              startLine: globalStartLine,
+              endLine: globalEndLine,
+              startColumn: globalStartColumn,
+              endColumn: globalEndColumn,
+              originalText: currentTextAtCoords, // Use the FULL text, not the truncated LLM version
+            };
 
             console.warn('🔍 [VALIDATION] Text at CORRECTED coordinates:', {
               currentTextAtCoords: currentTextAtCoords.substring(0, 200),
@@ -1538,10 +1786,119 @@ export function applyPartialUpdate(
   }
 
   // Re-extract line/column numbers (may have been corrected above)
-  const finalStartLine = cachedSelection.startLine;
-  const finalEndLine = cachedSelection.endLine;
-  const finalStartColumn = cachedSelection.startColumn;
-  const finalEndColumn = cachedSelection.endColumn;
+  // NOTE: Using 'let' instead of 'const' because these may be updated if pre-merge validation finds incomplete coordinates
+  let finalStartLine = cachedSelection.startLine;
+  let finalEndLine = cachedSelection.endLine;
+  let finalStartColumn = cachedSelection.startColumn;
+  let finalEndColumn = cachedSelection.endColumn;
+
+  // 🚨🚨🚨 CRITICAL PRE-MERGE VALIDATION (MOVED HERE - RUNS FOR BOTH SINGLE AND MULTI-LINE)
+  // Verify that coordinates extract the COMPLETE originalText
+  // This catches incomplete coordinates (e.g., startColumn in middle of element)
+  if (cachedSelection?.originalText && cachedSelection.source !== 'user') {
+    let extractedAtCoordinates = '';
+
+    if (finalStartLine === finalEndLine) {
+      extractedAtCoordinates = lines[finalStartLine]?.slice(finalStartColumn, finalEndColumn) || '';
+    } else {
+      const firstPart = lines[finalStartLine]?.slice(finalStartColumn) || '';
+      const lastPart = lines[finalEndLine]?.slice(0, finalEndColumn) || '';
+      const middleParts = lines.slice(finalStartLine + 1, finalEndLine);
+      extractedAtCoordinates = [firstPart, ...middleParts, lastPart].join('\n');
+    }
+
+    // Normalize for comparison
+    const normalizeText = (text: string) =>
+      text
+        .split('\n')
+        .map((l) => l.trimEnd())
+        .join('\n');
+    const normalizedExtracted = normalizeText(extractedAtCoordinates);
+    const normalizedOriginal = normalizeText(cachedSelection.originalText);
+
+    if (normalizedExtracted !== normalizedOriginal) {
+      console.error(
+        '🚨 [PRE-MERGE CRITICAL] Extracted text does NOT match complete originalText!',
+        {
+          extractedLength: extractedAtCoordinates.length,
+          expectedLength: cachedSelection.originalText.length,
+          extractedFirstLine: extractedAtCoordinates.split('\n')[0],
+          expectedFirstLine: cachedSelection.originalText.split('\n')[0],
+          extractedPreview: extractedAtCoordinates.substring(0, 200),
+          expectedPreview: cachedSelection.originalText.substring(0, 200),
+          coordinates: {
+            startLine: finalStartLine,
+            endLine: finalEndLine,
+            startColumn: finalStartColumn,
+            endColumn: finalEndColumn,
+          },
+          PROBLEM: 'Coordinates are INCOMPLETE - missing beginning or end of element',
+          FIX: 'Searching entire document for COMPLETE originalText',
+        },
+      );
+
+      // FORCE FULL DOCUMENT SEARCH for complete originalText
+      const fullTextIndex = originalContent.indexOf(cachedSelection.originalText);
+
+      if (fullTextIndex !== -1) {
+        // Found complete text! Recalculate coordinates
+        const textBefore = originalContent.substring(0, fullTextIndex);
+        const newStartLine = textBefore.split('\n').length - 1;
+        const lineStartIndex = textBefore.lastIndexOf('\n') + 1;
+        const newStartColumn = fullTextIndex - lineStartIndex;
+
+        const originalTextLines = cachedSelection.originalText.split('\n');
+        const newEndLine = newStartLine + originalTextLines.length - 1;
+        const newEndColumn =
+          originalTextLines.length === 1
+            ? newStartColumn + cachedSelection.originalText.length
+            : originalTextLines[originalTextLines.length - 1].length;
+
+        console.log(
+          '✅ [PRE-MERGE FIX] Found COMPLETE originalText - using corrected coordinates:',
+          {
+            oldCoords: {
+              startLine: finalStartLine,
+              endLine: finalEndLine,
+              startColumn: finalStartColumn,
+              endColumn: finalEndColumn,
+            },
+            newCoords: {
+              startLine: newStartLine,
+              endLine: newEndLine,
+              startColumn: newStartColumn,
+              endColumn: newEndColumn,
+            },
+            lineDiff: newStartLine - finalStartLine,
+            columnDiff: newStartColumn - finalStartColumn,
+          },
+        );
+
+        // Update coordinates
+        finalStartLine = newStartLine;
+        finalEndLine = newEndLine;
+        finalStartColumn = newStartColumn;
+        finalEndColumn = newEndColumn;
+
+        // Also update cachedSelection for consistency
+        cachedSelection = {
+          ...cachedSelection,
+          startLine: newStartLine,
+          endLine: newEndLine,
+          startColumn: newStartColumn,
+          endColumn: newEndColumn,
+        };
+      } else {
+        console.error('❌ [PRE-MERGE FATAL] originalText NOT FOUND anywhere in document!', {
+          originalText: cachedSelection.originalText.substring(0, 300),
+          REFUSING: 'Cannot proceed - text does not exist in artifact',
+        });
+        return originalContent;
+      }
+    } else {
+      console.log('✅ [PRE-MERGE VALIDATION] Extracted text MATCHES complete originalText');
+    }
+  }
 
   console.log('📝 [MERGE CONTENT] What we are replacing:', {
     originalContentPreview: originalContent.substring(0, 300),
@@ -1765,10 +2122,98 @@ export function applyPartialUpdate(
     return sanitizedResult;
   } else {
     // Multi-line selection: replace partial start/end lines and all lines in between
-    const beforeStart = lines[finalStartLine]?.slice(0, finalStartColumn) || '';
-    const afterEnd = lines[finalEndLine]?.slice(finalEndColumn) || '';
-    const before = lines.slice(0, finalStartLine);
-    const after = lines.slice(finalEndLine + 1);
+    // NOTE: Using 'let' instead of 'const' because these may be recalculated if coordinates are corrected
+
+    // 🚨 LOG WHAT THE LLM PROVIDED BEFORE ANY PROCESSING
+    console.log('🔴🔴🔴 [MULTI-LINE MERGE ENTRY] LLM provided coordinates:', {
+      startLine: finalStartLine,
+      endLine: finalEndLine,
+      startColumn: finalStartColumn,
+      endColumn: finalEndColumn,
+      originalTextFromLLM: cachedSelection?.originalText || 'NONE',
+      originalTextLength: cachedSelection?.originalText?.length || 0,
+      originalTextPreview: cachedSelection?.originalText?.substring(0, 300) || 'NONE',
+      updateContentPreview: updateContent.substring(0, 200),
+      CRITICAL_QUESTION: 'Does originalText include the COMPLETE opening tag?',
+    });
+
+    // 🔍 SHOW WHAT'S ACTUALLY AT THESE COORDINATES
+    const lineAtStart = lines[finalStartLine] || '';
+    const textAtCoordinates =
+      finalStartLine === finalEndLine
+        ? lineAtStart.slice(finalStartColumn, finalEndColumn)
+        : (() => {
+            const firstPart = lineAtStart.slice(finalStartColumn);
+            const lastPart = lines[finalEndLine]?.slice(0, finalEndColumn) || '';
+            const middleParts = lines.slice(finalStartLine + 1, finalEndLine);
+            return [firstPart, ...middleParts, lastPart].join('\n');
+          })();
+
+    console.log('🔍🔍🔍 [COORDINATE EXTRACTION] What text exists at these coordinates:', {
+      fullLine: lineAtStart,
+      beforeColumn: lineAtStart.slice(0, finalStartColumn),
+      extractedText: textAtCoordinates,
+      afterColumn:
+        finalStartLine === finalEndLine ? lineAtStart.slice(finalEndColumn) : 'multi-line',
+      ISSUE_CHECK: {
+        beforeContainsOpeningTag: /<\w+/.test(lineAtStart.slice(0, finalStartColumn)),
+        extractedStartsWith: textAtCoordinates.substring(0, 20),
+        expectedStartsWith: cachedSelection?.originalText?.substring(0, 20) || 'N/A',
+        MISMATCH:
+          textAtCoordinates.substring(0, 20) !==
+          (cachedSelection?.originalText?.substring(0, 20) || ''),
+      },
+    });
+
+    // 🚨 CRITICAL DECISION: Should we use column coordinates or replace FULL lines?
+    // For multi-line replacements, if the selection spans most/all of each line,
+    // we should treat it as a FULL LINE replacement (ignore columns)
+    const firstLineLength = lines[finalStartLine]?.length || 0;
+    const lastLineLength = lines[finalEndLine]?.length || 0;
+
+    // Check if columns span most of the line (>90% or starts at 0)
+    const firstLineIsFullySelected =
+      finalStartColumn === 0 || finalStartColumn < firstLineLength * 0.1;
+    const lastLineIsFullySelected =
+      finalEndColumn >= lastLineLength * 0.9 || finalEndColumn === lastLineLength;
+
+    const shouldReplaceFullLines = firstLineIsFullySelected && lastLineIsFullySelected;
+
+    console.log('🔍 [MULTI-LINE DECISION] Column vs Full-Line replacement:', {
+      finalStartLine,
+      finalEndLine,
+      finalStartColumn,
+      finalEndColumn,
+      firstLineLength,
+      lastLineLength,
+      firstLineIsFullySelected,
+      lastLineIsFullySelected,
+      shouldReplaceFullLines,
+      decision: shouldReplaceFullLines
+        ? 'REPLACE FULL LINES (ignore columns)'
+        : 'USE COLUMN COORDINATES',
+    });
+
+    let beforeStart: string;
+    let afterEnd: string;
+    let before: string[];
+    let after: string[];
+
+    if (shouldReplaceFullLines) {
+      // FULL LINE REPLACEMENT - ignore column coordinates entirely
+      console.log('✅ [FULL LINE MODE] Replacing complete lines - ignoring column coordinates');
+      beforeStart = ''; // No partial line at start
+      afterEnd = ''; // No partial line at end
+      before = lines.slice(0, finalStartLine);
+      after = lines.slice(finalEndLine + 1);
+    } else {
+      // COLUMN-BASED REPLACEMENT - use exact coordinates
+      console.log('✅ [COLUMN MODE] Using precise column coordinates for partial line replacement');
+      beforeStart = lines[finalStartLine]?.slice(0, finalStartColumn) || '';
+      afterEnd = lines[finalEndLine]?.slice(finalEndColumn) || '';
+      before = lines.slice(0, finalStartLine);
+      after = lines.slice(finalEndLine + 1);
+    }
 
     console.log('🔥🔥🔥 [MULTI-LINE MERGE] About to REPLACE lines:', {
       finalStartLine,
@@ -1786,8 +2231,8 @@ export function applyPartialUpdate(
     // Verify that the selected text actually exists across the specified lines
     const firstLineOriginal = lines[finalStartLine] || '';
     const lastLineOriginal = lines[finalEndLine] || '';
-    const selectedFirstPart = firstLineOriginal.slice(finalStartColumn);
-    const selectedLastPart = lastLineOriginal.slice(0, finalEndColumn);
+    let selectedFirstPart = firstLineOriginal.slice(finalStartColumn);
+    let selectedLastPart = lastLineOriginal.slice(0, finalEndColumn);
 
     console.log('🔍 [MULTI-LINE COLUMN VALIDATION]:', {
       startLine: finalStartLine,
@@ -1897,14 +2342,144 @@ export function applyPartialUpdate(
 
     console.log('✅ [MULTI-LINE COLUMN VALIDATION PASSED] Coordinates are correct');
 
+    // 🚨 CRITICAL PRE-MERGE VALIDATION: Verify extracted text matches originalText
+    // Even if column validation passed, we need to ensure we're capturing the COMPLETE originalText
+    if (cachedSelection?.originalText) {
+      let extractedAtCoordinates = '';
+
+      if (finalStartLine === finalEndLine) {
+        extractedAtCoordinates =
+          lines[finalStartLine]?.slice(finalStartColumn, finalEndColumn) || '';
+      } else {
+        const firstPart = lines[finalStartLine]?.slice(finalStartColumn) || '';
+        const lastPart = lines[finalEndLine]?.slice(0, finalEndColumn) || '';
+        const middleParts = lines.slice(finalStartLine + 1, finalEndLine);
+        extractedAtCoordinates = [firstPart, ...middleParts, lastPart].join('\n');
+      }
+
+      // Normalize for comparison
+      const normalizeText = (text: string) =>
+        text
+          .split('\n')
+          .map((l) => l.trimEnd())
+          .join('\n');
+      const normalizedExtracted = normalizeText(extractedAtCoordinates);
+      const normalizedOriginal = normalizeText(cachedSelection.originalText);
+
+      if (normalizedExtracted !== normalizedOriginal) {
+        console.error(
+          '🚨 [PRE-MERGE CRITICAL] Extracted text does NOT match complete originalText!',
+          {
+            extractedLength: extractedAtCoordinates.length,
+            expectedLength: cachedSelection.originalText.length,
+            extractedFirstLine: extractedAtCoordinates.split('\n')[0],
+            expectedFirstLine: cachedSelection.originalText.split('\n')[0],
+            extractedPreview: extractedAtCoordinates.substring(0, 200),
+            expectedPreview: cachedSelection.originalText.substring(0, 200),
+            PROBLEM: 'Coordinates are INCOMPLETE - missing beginning or end of element',
+            FIX: 'Searching entire document for COMPLETE originalText',
+          },
+        );
+
+        // FORCE FULL DOCUMENT SEARCH for complete originalText
+        const fullTextIndex = originalContent.indexOf(cachedSelection.originalText);
+
+        if (fullTextIndex !== -1) {
+          // Found complete text! Recalculate coordinates
+          const textBefore = originalContent.substring(0, fullTextIndex);
+          const newStartLine = textBefore.split('\n').length - 1;
+          const lineStartIndex = textBefore.lastIndexOf('\n') + 1;
+          const newStartColumn = fullTextIndex - lineStartIndex;
+
+          const originalTextLines = cachedSelection.originalText.split('\n');
+          const newEndLine = newStartLine + originalTextLines.length - 1;
+          const newEndColumn =
+            originalTextLines.length === 1
+              ? newStartColumn + cachedSelection.originalText.length
+              : originalTextLines[originalTextLines.length - 1].length;
+
+          console.log(
+            '✅ [PRE-MERGE FIX] Found COMPLETE originalText - using corrected coordinates:',
+            {
+              oldCoords: {
+                startLine: finalStartLine,
+                endLine: finalEndLine,
+                startColumn: finalStartColumn,
+                endColumn: finalEndColumn,
+              },
+              newCoords: {
+                startLine: newStartLine,
+                endLine: newEndLine,
+                startColumn: newStartColumn,
+                endColumn: newEndColumn,
+              },
+              lineDiff: newStartLine - finalStartLine,
+              columnDiff: newStartColumn - finalStartColumn,
+            },
+          );
+
+          // Update cachedSelection with correct coordinates
+          cachedSelection = {
+            ...cachedSelection,
+            startLine: newStartLine,
+            endLine: newEndLine,
+            startColumn: newStartColumn,
+            endColumn: newEndColumn,
+          };
+
+          // 🚨 CRITICAL: Re-extract before/after arrays using corrected coordinates
+          // The variables above were created with stale coordinates, we MUST recalculate
+          console.log(
+            '🔄 [PRE-MERGE] Recalculating before/after arrays with corrected coordinates',
+          );
+
+          // Update all the coordinate variables to match corrected values
+          finalStartLine = newStartLine;
+          finalEndLine = newEndLine;
+          finalStartColumn = newStartColumn;
+          finalEndColumn = newEndColumn;
+          correctedEndColumn = newEndColumn;
+
+          // Recalculate beforeStart, afterEnd, before, and after using corrected coordinates
+          beforeStart = lines[finalStartLine]?.slice(0, finalStartColumn) || '';
+          const newAfterEnd = lines[finalEndLine]?.slice(finalEndColumn) || '';
+          before = lines.slice(0, finalStartLine);
+          after = lines.slice(finalEndLine + 1);
+
+          // Update the corrected values
+          afterEnd = newAfterEnd;
+          correctedAfterEnd = newAfterEnd;
+          selectedFirstPart = lines[finalStartLine]?.slice(finalStartColumn) || '';
+          selectedLastPart = lines[finalEndLine]?.slice(0, finalEndColumn) || '';
+          correctedSelectedLastPart = selectedLastPart;
+
+          console.log('✅ [PRE-MERGE] Arrays recalculated with corrected coordinates:', {
+            newBeforeStart: `"${beforeStart}"`,
+            newAfterEnd: `"${afterEnd}"`,
+            newBeforeCount: before.length,
+            newAfterCount: after.length,
+          });
+        } else {
+          console.error('❌ [PRE-MERGE FATAL] originalText NOT FOUND anywhere in document!', {
+            originalText: cachedSelection.originalText.substring(0, 300),
+            REFUSING: 'Cannot proceed - text does not exist in artifact',
+          });
+          return originalContent;
+        }
+      } else {
+        console.log('✅ [PRE-MERGE VALIDATION] Extracted text MATCHES complete originalText');
+      }
+    }
+
     // 🛡️ SAFETY CHECK: Verify we're not accidentally deleting important closing tags
     // Check what we're about to DELETE (the selected text between coordinates)
+    // Use finalStartLine/finalEndLine which may have been corrected above
     const selectedTextForDeletion =
       finalStartLine === finalEndLine
-        ? lines[finalStartLine]?.slice(finalStartColumn, finalEndColumn) || ''
+        ? lines[finalStartLine]?.slice(finalStartColumn, correctedEndColumn) || ''
         : (() => {
             const firstPart = lines[finalStartLine]?.slice(finalStartColumn) || '';
-            const lastPart = lines[finalEndLine]?.slice(0, finalEndColumn) || '';
+            const lastPart = lines[finalEndLine]?.slice(0, correctedEndColumn) || '';
             const middleParts = lines.slice(finalStartLine + 1, finalEndLine);
             return [firstPart, ...middleParts, lastPart].join('\n');
           })();

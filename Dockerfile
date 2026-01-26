@@ -44,14 +44,45 @@ RUN \
     npm prune --production; \
     npm cache clean --force
 
+# Add branding
+# Our branding should be in our fork.
+#COPY ../../files/branding/network-ninja-logo.svg client/public/assets/logo.svg
+#COPY ../../files/branding/favicon*png client/public/assets/
+
+# Install MCP servers
+#USER root
+#RUN npm install @modelcontextprotocol/server-brave-search @modelcontextprotocol/server-google-maps mongodb-mcp-server@latest
+
+# Install Python and dependencies on Alpine
+#RUN apk add --no-cache python3 py3-pip py3-virtualenv gcc python3-dev musl-dev
+
+# Create directory for virtual environment
+#RUN mkdir -p /opt/venv && chown -R node:node /opt/venv
+
+# Switch to node user for Python setup
+USER node
+
+# Create virtual environment as node user
+#RUN python3 -m venv /opt/venv && mkdir -p /app/mcp/MainEvent
+
+# Set environment variables for the virtual environment
+#ENV VIRTUAL_ENV="/opt/venv"
+#ENV PATH="$VIRTUAL_ENV/bin:$PATH"
+
+# These files are from the mcp github repository.
+#COPY ./tmp/mcp /app/mcp/MainEvent
+
+# Install MCP SDK with CLI and requests library
+#RUN pip install --no-cache-dir -r /app/mcp/MainEvent/requirements.txt
+
+# Set working directory
+WORKDIR /app
+
+# React client build
+ENV NODE_OPTIONS="--max-old-space-size=2048"
+RUN npm run frontend
+
 # Node API setup
 EXPOSE 3080
 ENV HOST=0.0.0.0
 CMD ["npm", "run", "backend"]
-
-# Optional: for client with nginx routing
-# FROM nginx:stable-alpine AS nginx-client
-# WORKDIR /usr/share/nginx/html
-# COPY --from=node /app/client/dist /usr/share/nginx/html
-# COPY client/nginx.conf /etc/nginx/conf.d/default.conf
-# ENTRYPOINT ["nginx", "-g", "daemon off;"]

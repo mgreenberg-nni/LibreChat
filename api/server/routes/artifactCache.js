@@ -26,18 +26,18 @@ router.post('/', artifactCachePayloadLimit, async (req, res) => {
     const { artifactId, cacheType, data, conversationId, messageId, expiresAt } = req.body;
     const userId = req.user.id;
 
-    console.log('📥📥📥 [Backend] POST /artifact-cache - REQUEST BODY:', {
-      artifactId,
-      cacheType,
-      conversationId,
-      messageId,
-      userId,
-      hasConversationId: !!conversationId,
-      conversationIdType: typeof conversationId,
-      conversationIdValue: conversationId || 'MISSING!',
-      hasData: !!data,
-      dataKeys: data ? Object.keys(data) : [],
-    });
+    // console.log('📥📥📥 [Backend] POST /artifact-cache - REQUEST BODY:', {
+    //   artifactId,
+    //   cacheType,
+    //   conversationId,
+    //   messageId,
+    //   userId,
+    //   hasConversationId: !!conversationId,
+    //   conversationIdType: typeof conversationId,
+    //   conversationIdValue: conversationId || 'MISSING!',
+    //   hasData: !!data,
+    //   dataKeys: data ? Object.keys(data) : [],
+    // });
 
     if (!artifactId || !cacheType || !data) {
       return res.status(400).json({
@@ -61,22 +61,22 @@ router.post('/', artifactCachePayloadLimit, async (req, res) => {
       expiresAt: expiresAt ? new Date(expiresAt) : undefined,
     };
 
-    console.log('📦 [Backend] Calling saveArtifactCache with entry:', {
-      userId: entry.userId,
-      artifactId: entry.artifactId,
-      cacheType: entry.cacheType,
-      conversationId: entry.conversationId,
-      hasConversationId: !!entry.conversationId,
-    });
+    // console.log('📦 [Backend] Calling saveArtifactCache with entry:', {
+    //   userId: entry.userId,
+    //   artifactId: entry.artifactId,
+    //   cacheType: entry.cacheType,
+    //   conversationId: entry.conversationId,
+    //   hasConversationId: !!entry.conversationId,
+    // });
 
     const result = await saveArtifactCache(entry);
-    
-    console.log('✅ [Backend] POST /artifact-cache - SAVE RESULT:', {
-      success: !!result,
-      conversationId: result?.conversationId,
-      savedConversationId: result?.conversationId || 'NOT SAVED!',
-    });
-    
+
+    // console.log('✅ [Backend] POST /artifact-cache - SAVE RESULT:', {
+    //   success: !!result,
+    //   conversationId: result?.conversationId,
+    //   savedConversationId: result?.conversationId || 'NOT SAVED!',
+    // });
+
     if (!result) {
       return res.status(500).json({
         error: 'Failed to save artifact cache entry',
@@ -88,10 +88,16 @@ router.post('/', artifactCachePayloadLimit, async (req, res) => {
       entry: result,
     });
   } catch (error) {
-    logger.error('Error in POST /artifact-cache:', error);
+    logger.error('[POST /artifact-cache] DETAILED ERROR:', {
+      errorMessage: error.message,
+      errorStack: error.stack,
+      errorName: error.name,
+      requestBody: req.body,
+    });
     res.status(500).json({
       error: 'Internal server error',
       message: error.message,
+      details: process.env.NODE_ENV === 'development' ? error.stack : undefined,
     });
   }
 });
@@ -112,19 +118,19 @@ router.get('/conversation/:conversationId', async (req, res) => {
 
     const results = await getConversationArtifactCache(userId, conversationId);
 
-    console.log('📦 [Backend] GET /artifact-cache/conversation - Results:', {
-      conversationId,
-      userId,
-      resultsCount: results.length,
-      resultTypes: results.map((r) => r.cacheType),
-      selectionEntries: results
-        .filter((r) => r.cacheType === 'selection')
-        .map((r) => ({
-          artifactId: r.artifactId,
-          hasData: !!r.data,
-          dataKeys: r.data ? Object.keys(r.data) : [],
-        })),
-    });
+    // console.log('📦 [Backend] GET /artifact-cache/conversation - Results:', {
+    //   conversationId,
+    //   userId,
+    //   resultsCount: results.length,
+    //   resultTypes: results.map((r) => r.cacheType),
+    //   selectionEntries: results
+    //     .filter((r) => r.cacheType === 'selection')
+    //     .map((r) => ({
+    //       artifactId: r.artifactId,
+    //       hasData: !!r.data,
+    //       dataKeys: r.data ? Object.keys(r.data) : [],
+    //     })),
+    // });
 
     res.json({
       success: true,

@@ -36,6 +36,7 @@ const { LB_QueueAsyncCall } = require('~/server/utils/queue');
 const { getStrategyFunctions } = require('./strategies');
 const { determineFileType } = require('~/server/utils');
 const { STTService } = require('./Audio/STTService');
+const { checkIfShouldUseRAG } = require('~/server/utils/checkRAG');
 
 /**
  * Creates a modular file upload wrapper that ensures filename sanitization
@@ -416,12 +417,38 @@ const uploadImageBuffer = async ({ req, context, metadata = {}, resize = true })
  * @returns {Promise<void>}
  */
 const processFileUpload = async ({ req, res, metadata }) => {
+  console.log('\n🔵 [processFileUpload] Starting file upload...');
+  console.log('📄 File:', req.file?.originalname);
+  console.log('📋 Metadata:', metadata);
+
   const appConfig = req.config;
   const isAssistantUpload = isAssistantsEndpoint(metadata.endpoint);
   const assistantSource =
     metadata.endpoint === EModelEndpoint.azureAssistants ? FileSources.azure : FileSources.openai;
-  // Use the configured file strategy for regular file uploads (not vectordb)
-  const source = isAssistantUpload ? assistantSource : appConfig.fileStrategy;
+
+  // Check if this upload should use RAG/vector database
+  const shouldUseVectorDB = await checkIfShouldUseRAG({
+    req,
+    metadata,
+    appConfig,
+  });
+
+  // Determine the storage strategy:
+  // 1. Assistants use their specific storage (OpenAI/Azure)
+  // 2. RAG-enabled endpoints use vectordb
+  // 3. Everything else uses configured file strategy
+  let source;
+  if (isAssistantUpload) {
+    source = assistantSource;
+    console.log('📁 [processFileUpload] Using ASSISTANT storage:', source);
+  } else if (shouldUseVectorDB) {
+    source = FileSources.vectordb;
+    console.log('🎯 [processFileUpload] Using VECTORDB (RAG)');
+  } else {
+    source = appConfig.fileStrategy;
+    console.log('📁 [processFileUpload] Using standard storage:', source);
+  }
+
   const { handleFileUpload } = getStrategyFunctions(source);
   const { file_id, temp_file_id = null } = metadata;
 
@@ -506,6 +533,10 @@ const processFileUpload = async ({ req, res, metadata }) => {
  * @returns {Promise<void>}
  */
 const processAgentFileUpload = async ({ req, res, metadata }) => {
+  console.log('\n🟢 [processAgentFileUpload] Starting agent file upload...');
+  console.log('📄 File:', req.file?.originalname);
+  console.log('📋 Metadata:', metadata);
+
   const { file } = req;
   const appConfig = req.config;
   const { agent_id, tool_resource, file_id, temp_file_id = null } = metadata;
@@ -641,12 +672,31 @@ const processAgentFileUpload = async ({ req, res, metadata }) => {
     return await createTextFile({ text, bytes, type: file.mimetype });
   }
 
+  // Check if this upload should use RAG/vector database
+  const shouldUseVectorDB =
+    tool_resource === EToolResources.file_search ||
+    (await checkIfShouldUseRAG({
+      req,
+      metadata,
+      appConfig,
+    }));
+
+  console.log(
+    `${shouldUseVectorDB ? '🎯' : '📁'} [processAgentFileUpload] shouldUseVectorDB: ${shouldUseVectorDB}`,
+  );
+  if (tool_resource === EToolResources.file_search) {
+    console.log('   → Reason: tool_resource === file_search');
+  }
+
   // Dual storage pattern for RAG files: Storage + Vector DB
   let storageResult, embeddingResult;
   const isImageFile = file.mimetype.startsWith('image');
   const source = getFileStrategy(appConfig, { isImage: isImageFile });
 
-  if (tool_resource === EToolResources.file_search) {
+  if (shouldUseVectorDB) {
+    console.log('🔄 [processAgentFileUpload] Using DUAL STORAGE (Storage + RAG)');
+    console.log('   Step 1: Upload to storage:', source);
+
     // FIRST: Upload to Storage for permanent backup (S3/local/etc.)
     const { handleFileUpload } = getStrategyFunctions(source);
     const sanitizedUploadFn = createSanitizedUploadWrapper(handleFileUpload);
@@ -658,6 +708,9 @@ const processAgentFileUpload = async ({ req, res, metadata }) => {
       entity_id,
     });
 
+    console.log('   ✅ Storage upload complete');
+    console.log('   Step 2: Upload to Vector DB (RAG)...');
+
     // SECOND: Upload to Vector DB
     const { uploadVectors } = require('./VectorDB/crud');
 
@@ -668,9 +721,13 @@ const processAgentFileUpload = async ({ req, res, metadata }) => {
       entity_id,
     });
 
+    console.log('   ✅ Vector DB upload complete. embedded:', embeddingResult?.embedded);
+    console.log('🎉 [processAgentFileUpload] DUAL STORAGE COMPLETE!');
+
     // Vector status will be stored at root level, no need for metadata
     fileInfoMetadata = {};
   } else {
+    console.log('📁 [processAgentFileUpload] Using SINGLE STORAGE (no RAG)');
     // Standard single storage for non-RAG files
     const { handleFileUpload } = getStrategyFunctions(source);
     const sanitizedUploadFn = createSanitizedUploadWrapper(handleFileUpload);
@@ -681,14 +738,16 @@ const processAgentFileUpload = async ({ req, res, metadata }) => {
       basePath,
       entity_id,
     });
+    console.log('   ✅ Single storage upload complete');
   }
 
   let { bytes, filename, filepath: _filepath, height, width } = storageResult;
   // For RAG files, use embedding result; for others, use storage result
   let embedded = storageResult.embedded;
-  if (tool_resource === EToolResources.file_search) {
+  if (shouldUseVectorDB) {
     embedded = embeddingResult?.embedded;
     filename = embeddingResult?.filename || filename;
+    console.log('📊 [processAgentFileUpload] Final embedded status:', embedded);
   }
 
   let filepath = _filepath;

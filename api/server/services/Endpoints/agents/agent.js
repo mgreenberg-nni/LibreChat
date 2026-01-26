@@ -205,11 +205,108 @@ const initializeAgent = async ({
   }
 
   if (typeof agent.artifacts === 'string' && agent.artifacts !== '') {
+    console.log('agent artifacts string', agent.artifacts);
     agent.additional_instructions = generateArtifactsPrompt({
       endpoint: agent.provider,
       artifacts: agent.artifacts,
     });
   }
+  console.log('agent before sonnet check', agent, options);
+
+  // Check if artifacts are enabled for this agent
+  const hasArtifacts = typeof agent.artifacts === 'string' && agent.artifacts !== '';
+  // Claude 4.5: Remove top_p if temperature is set (they're mutually exclusive)
+  // if (
+  //   /sonnet-4[-.]5/.test(agent.model) ||
+  //   /opus-4[-.]5/.test(agent.model) ||
+  //   /haiku-4[-.]5/.test(agent.model)
+  // ) {
+  //   if (agent.model_parameters?.temperature != null) {
+  //     console.log('🔧 [Claude 4.5] Removing top_p because temperature is set');
+  //     delete agent.model_parameters.top_p;
+  //     delete agent.model_parameters.topP;
+  //     // Also remove from nested configurations
+  //     if (agent.model_parameters.modelKwargs) {
+  //       delete agent.model_parameters.modelKwargs.top_p;
+  //       delete agent.model_parameters.modelKwargs.topP;
+  //     }
+  //     if (agent.model_parameters.invocationKwargs) {
+  //       delete agent.model_parameters.invocationKwargs.top_p;
+  //       delete agent.model_parameters.invocationKwargs.topP;
+  //     }
+  //   }
+  // }
+
+  // if (/sonnet-4-5/.test(agent.model || '')) {
+  //   console.log('Configuring Sonnet 4.5 with betas, container, and tools');
+
+  //   // Ensure agent.model_parameters exists
+  //   if (!agent.model_parameters) {
+  //     agent.model_parameters = {};
+  //   }
+
+  //   // LangChain-compatible way: Add these to modelKwargs which gets passed to the Anthropic SDK
+  //   if (!agent.model_parameters.modelKwargs) {
+  //     agent.model_parameters.modelKwargs = {};
+  //   }
+
+  //   // Set betas for Anthropic API
+  //   agent.model_parameters.betas = [
+  //     'code-execution-2025-08-25',
+  //     'skills-2025-10-02',
+  //     'files-api-2025-04-14',
+  //   ];
+
+  //   // Set container with PPTX skill
+  //   agent.model_parameters.container = {
+  //     skills: [
+  //       {
+  //         type: 'anthropic',
+  //         skill_id: 'pptx',
+  //         version: 'latest',
+  //       },
+  //     ],
+  //   };
+
+  //   // ALWAYS add code execution tool for Skills API (required by Anthropic)
+  //   // The Skills beta requires code_execution tool regardless of artifacts
+  //   // agent.model_parameters.tools = [
+  //   //   {
+  //   //     type: 'code_execution_20250825',
+  //   //     name: 'code_execution',
+  //   //   },
+  //   // ];
+
+  //   // Add to modelKwargs for LangChain to pass through
+  //   if (!agent.model_parameters.modelKwargs) {
+  //     agent.model_parameters.modelKwargs = {};
+  //   }
+  //   agent.model_parameters.modelKwargs.betas = agent.model_parameters.betas;
+  //   agent.model_parameters.modelKwargs.container = agent.model_parameters.container;
+  //   //agent.model_parameters.modelKwargs.tools = agent.model_parameters.tools;
+
+  //   // CRITICAL: Also add to invocationKwargs which LangChain uses for per-call parameters
+  //   if (!agent.model_parameters.invocationKwargs) {
+  //     agent.model_parameters.invocationKwargs = {};
+  //   }
+  //   // Merge with existing invocationKwargs (like metadata)
+  //   agent.model_parameters.invocationKwargs = {
+  //     ...agent.model_parameters.invocationKwargs,
+  //     betas: agent.model_parameters.betas,
+  //     container: agent.model_parameters.container,
+  //     tools: agent.model_parameters.tools,
+  //   };
+
+  //   console.log('Applied Sonnet 4.5 configuration:', {
+  //     betas: agent.model_parameters.betas,
+  //     container: agent.model_parameters.container,
+  //     tools: agent.model_parameters.tools,
+  //     modelKwargs: agent.model_parameters.modelKwargs,
+  //     invocationKwargs: agent.model_parameters.invocationKwargs,
+  //     hasArtifacts,
+  //     note: 'Tools not specified - Skills beta enables code execution automatically',
+  //   });
+  // }
 
   return {
     ...agent,

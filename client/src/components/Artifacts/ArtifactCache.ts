@@ -593,37 +593,37 @@ export const artifactCache = {
     // Try normalized ID first (new format)
     const normalizedId = artifactCache._normalizeArtifactId(artifactId);
     let selection = artifactCache._selectionCache.get(normalizedId);
-    
+
     // Fallback: try original ID (for backward compatibility)
     if (!selection && normalizedId !== artifactId) {
       selection = artifactCache._selectionCache.get(artifactId);
     }
-    
+
     return selection;
   },
 
   isSelectionValid: (artifactId: string, maxAge = 30000): boolean => {
     const normalizedId = artifactCache._normalizeArtifactId(artifactId);
     let entry = artifactCache._selectionCache.get(normalizedId);
-    
+
     // Fallback: try original ID
     if (!entry && normalizedId !== artifactId) {
       entry = artifactCache._selectionCache.get(artifactId);
     }
-    
+
     if (!entry) return false;
     return Date.now() - (entry.timestamp || 0) < maxAge;
   },
 
   clearSelection: (artifactId: string) => {
     const normalizedId = artifactCache._normalizeArtifactId(artifactId);
-    
+
     // Clear both formats to be safe
     artifactCache._selectionCache.delete(normalizedId);
     if (normalizedId !== artifactId) {
       artifactCache._selectionCache.delete(artifactId);
     }
-    
+
     artifactCache._saveToStorage(); // Persist to localStorage
   },
 
@@ -686,24 +686,8 @@ export const artifactCache = {
       ...metadata,
     };
 
-    console.log('💾 [setContent] Saving content to cache:', {
-      artifactId,
-      contentLength: content.length,
-      contentPreview: content.substring(0, 200),
-      metadata,
-      cacheSize: artifactCache._contentCache.size,
-      isUpdate: !!existing,
-      previousLength: existing?.content?.length || 0,
-    });
-
     artifactCache._contentCache.set(artifactId, contentData);
     artifactCache._saveToStorage(); // Persist to localStorage
-
-    console.log('✅ [setContent] Content saved. New cache size:', artifactCache._contentCache.size);
-
-    // CRITICAL: Check if this is an UPDATE artifact - sync immediately without debounce
-    // Update artifacts need immediate persistence to survive page refreshes
-    // Base artifacts can use debounced sync since they're saved incrementally during streaming
     const isUpdateArtifact = artifactId.includes('_update');
 
     if (isUpdateArtifact) {
@@ -1032,58 +1016,6 @@ export const artifactCache = {
             break;
         }
       }
-
-      // COMPREHENSIVE SELECTION CACHE DUMP
-      // console.log('📥 [ArtifactCache] Loaded conversation cache from database (FINAL STATE):', {
-      //   conversationId,
-      //   entriesCount: entries.length,
-      //   selectionCacheSize: artifactCache._selectionCache.size,
-      //   contentCacheSize: artifactCache._contentCache.size,
-      //   selectionCacheKeys: Array.from(artifactCache._selectionCache.keys()),
-      //   contentCacheKeys: Array.from(artifactCache._contentCache.keys()),
-      // });
-
-      // Dump ALL content cache entries
-      // console.log('🔍🔍🔍 [ArtifactCache] COMPLETE CONTENT CACHE DUMP:');
-      // console.log('═'.repeat(80));
-      const allContent = Array.from(artifactCache._contentCache.entries());
-      allContent.forEach(([artifactId, content], idx) => {
-          // console.log(`\n📄 Content ${idx + 1}/${allContent.length}:`);
-          // console.log(`   Artifact ID: ${artifactId}`);
-          // console.log(`   Content Length: ${content.content?.length || 0}`);
-          // console.log(`   Content Preview: "${content.content}..."`);
-          // console.log(`   Timestamp: ${content.timestamp || 'undefined'}`);
-          // console.log(`   Source: ${content.source || 'undefined'}`);
-          // console.log(`   Title: ${content.title || 'undefined'}`);
-          // console.log(`   Type: ${content.type || 'undefined'}`);
-      });
-      // console.log('═'.repeat(80));
-
-      // Dump ALL selection coordinates for debugging
-      // console.log('🔍 [ArtifactCache] COMPLETE SELECTION CACHE DUMP:');
-      // console.log('═'.repeat(80));
-      const allSelections = Array.from(artifactCache._selectionCache.entries());
-      allSelections.forEach(([artifactId, selection], idx) => {
-        // console.log(`\n📍 Selection ${idx + 1}/${allSelections.length}:`);
-        // console.log(`   Artifact ID: ${artifactId}`);
-        // console.log(`   File Key: ${selection.fileKey}`);
-        // console.log(`   Start Line: ${selection.startLine} (0-based)`);
-        // console.log(`   End Line: ${selection.endLine} (0-based)`);
-        // console.log(`   Start Column: ${selection.startColumn}`);
-        // console.log(`   End Column: ${selection.endColumn}`);
-        // console.log(
-        //   `   Original Text: "${selection.originalText?.substring(0, 100)}${selection.originalText && selection.originalText.length > 100 ? '...' : ''}"`,
-        // );
-        // console.log(
-        //   `   Updated Text: "${selection.updatedText?.substring(0, 100)}${selection.updatedText && selection.updatedText.length > 100 ? '...' : ''}"`,
-        // );
-        // console.log(`   Artifact Index: ${selection.artifactIndex ?? 'undefined'}`);
-        // console.log(`   Message ID: ${selection.artifactMessageId || 'undefined'}`);
-        // console.log(`   Timestamp: ${selection.timestamp || 'undefined'}`);
-      });
-      //console.log('═'.repeat(80));
-
-      // Save to localStorage for offline access
       artifactCache._saveToStorage();
 
       return entries;
@@ -1131,21 +1063,6 @@ export const artifactCache = {
     }
 
     const artifact = artifacts[artifactId];
-
-    // CRITICAL: Log artifact details to diagnose isUpdate flag issues
-    console.log('🔍 [getDisplayArtifact] Artifact details:', {
-      artifactId,
-      isUpdate: artifact.isUpdate,
-      isMerged: artifact.isMerged,
-      hasContent: !!artifact.content,
-      contentLength: artifact.content?.length,
-      identifier: artifact.identifier,
-      artifactIdContainsUpdate: artifactId.includes('_update'),
-    });
-
-    // CRITICAL: Fix for incorrect isUpdate flag
-    // If the artifactId does NOT contain "_update", it's a BASE artifact, not an update
-    // Ignore any incorrectly set isUpdate flag
     const isActuallyUpdate = artifactId.includes('_update');
 
     if (artifact.isUpdate && !isActuallyUpdate) {
@@ -1157,16 +1074,6 @@ export const artifactCache = {
       });
       // Don't modify the original artifact, just skip the update logic
     }
-
-    // CRITICAL: NEW Priority order for displaying artifacts:
-    // 1. Fresh merged content (isMerged=true AND recently updated within 5 seconds)
-    // 2. Cache FIRST (check for cached merged content for update artifacts)
-    // 3. Compute merge for update artifacts (only if no cache found)
-    // 4. Artifact as-is
-
-    // PRIORITY 1: Fresh merged content from recent update
-    // CRITICAL: Only trust isMerged flag if the artifact was recently updated (within 5 seconds)
-    // This prevents stale merged content from being displayed after page refresh
     const isRecentlyUpdated =
       artifact.lastUpdateTime && Date.now() - artifact.lastUpdateTime < 5000;
 
@@ -1196,46 +1103,14 @@ export const artifactCache = {
         selection && cached && (selection.timestamp || 0) > (cached.timestamp || 0);
 
       if (cached && cached.content && cached.content.trim() !== '' && !hasNewerSelection) {
-        // console.log(
-        //   '💾 [getDisplayArtifact] CACHE HIT - Returning cached merged content for update artifact:',
-        //   artifactId,
-        //   {
-        //     cachedContentLength: cached.content.length,
-        //     cachedTimestamp: cached.timestamp,
-        //     selectionTimestamp: selection?.timestamp || 'none',
-        //     BENEFIT: 'Skipping merge - using cached result from previous merge',
-        //     source: 'IndexedDB cache',
-        //   },
-        // );
         return {
           ...artifact,
           content: cached.content,
           isMerged: true,
         };
-      } else {
-        // console.log(
-        //   hasNewerSelection
-        //     ? '🔄 [getDisplayArtifact] NEWER SELECTION DETECTED - Will recompute merge:'
-        //     : '❌ [getDisplayArtifact] CACHE MISS - No cached content found for update artifact:',
-        //   artifactId,
-        //   {
-        //     hasCached: !!cached,
-        //     hasSelection: !!selection,
-        //     cachedContentLength: cached?.content?.length || 0,
-        //     cachedTimestamp: cached?.timestamp || 'none',
-        //     selectionTimestamp: selection?.timestamp || 'none',
-        //     hasNewerSelection,
-        //     REASON: hasNewerSelection
-        //       ? 'Selection saved AFTER last merge - need fresh merge'
-        //       : 'No cached content available',
-        //     willComputeMerge: true,
-        //   },
-        // );
       }
     }
 
-    // PRIORITY 3: Compute merge for update artifacts (only if cache miss)
-    // CRITICAL: Only enter this branch if artifactId actually contains "_update"
     if (isActuallyUpdate) {
       // CRITICAL: After page refresh with no cache, we need to recompute merge ONCE
       // console.log(

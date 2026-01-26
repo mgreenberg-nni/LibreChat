@@ -463,7 +463,7 @@ export function getModelMaxOutputTokens(
 ): number | undefined {
   const tokensMap =
     endpointTokenConfig ?? maxOutputTokensMap[endpoint as keyof typeof maxOutputTokensMap];
-    return getModelTokenValue(modelName, tokensMap, 'output');
+  return getModelTokenValue(modelName, tokensMap, 'output');
 }
 
 /**

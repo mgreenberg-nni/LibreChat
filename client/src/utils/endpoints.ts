@@ -213,7 +213,7 @@ export function getDefaultModelSpec(startupConfig?: t.TStartupConfig):
   const lastConversationSetup = JSON.parse(
     localStorage.getItem(LocalStorageKeys.LAST_CONVO_SETUP + '_0') ?? '{}',
   );
-  console.log("Last Conversation Setup", lastConversationSetup, lastConversationSetup.spec);
+  console.log('Last Conversation Setup', lastConversationSetup, lastConversationSetup.spec);
   const defaultSpec = list?.find((spec) => spec.default);
   if (
     prioritize === true ||
@@ -221,7 +221,7 @@ export function getDefaultModelSpec(startupConfig?: t.TStartupConfig):
     (lastConversationSetup.spec !== null && PermissionTypes.DEFAULT_LAST_MODEL)
   ) {
     const lastSelectedSpecName = localStorage.getItem(LocalStorageKeys.LAST_SPEC);
-    console.log("Last Selected Spec Name", lastSelectedSpecName);
+    console.log('Last Selected Spec Name', lastSelectedSpecName);
     const lastSelectedSpec = list?.find((spec) => spec.name === lastSelectedSpecName);
     return { default: defaultSpec || lastSelectedSpec || list?.[0] };
   } else if (
@@ -232,11 +232,11 @@ export function getDefaultModelSpec(startupConfig?: t.TStartupConfig):
     return { default: defaultSpec };
   }
 
-  console.log("Looking for last conversation setup spec", defaultSpec, list);
+  console.log('Looking for last conversation setup spec', defaultSpec, list);
   // const lastConversationSetup = JSON.parse(
   //   localStorage.getItem(LocalStorageKeys.LAST_CONVO_SETUP + '_0') ?? '{}',
   // );
-  console.log("Last Conversation Setup", lastConversationSetup);
+  console.log('Last Conversation Setup', lastConversationSetup);
   if (!lastConversationSetup.spec) {
     return;
   }

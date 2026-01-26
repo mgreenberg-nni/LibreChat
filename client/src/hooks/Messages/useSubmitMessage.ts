@@ -42,7 +42,7 @@ export default function useSubmitMessage() {
   // Hook into message events to handle callbacks
   useEffect(() => {
     if (!latestMessage) return;
-    console.log('latestMessage', latestMessage);
+    // console.log('latestMessage', latestMessage);
     // const updateItem = latestMessage?.content?.find(
     //   (item) =>
     //     item &&
@@ -52,11 +52,11 @@ export default function useSubmitMessage() {
     // );
     // Check if we have a callback for this message
     const messageKey = latestMessage.parentMessageId;
-    console.log('messageKEy', messageKey, responseCallbacksRef.current);
+    ///console.log('messageKEy', messageKey, responseCallbacksRef.current);
     if (responseCallbacksRef.current.has(messageKey)) {
       // Get and execute the callback
       const callback = responseCallbacksRef.current.get(messageKey);
-      console.log('callback', callback);
+      //console.log('callback', callback);
       if (typeof callback === 'function') {
         callback(latestMessage);
 
@@ -106,11 +106,27 @@ export default function useSubmitMessage() {
       if (selectionContext) {
         // Add special system instructions for code section updates if not provided
         if (!systemInstructions) {
-          systemInstructions = `You are being asked to help with a code section from the artifact ${selectionContext.fileKey}. 
-The user has selected lines ${selectionContext.startLine}-${selectionContext.endLine}.
-IMPORTANT: When you provide updated code, ONLY include the modified code snippet, not the entire file.
-Format your response as a code block using triple backticks.
-Do not include any explanatory text before or after the code block unless specifically asked.`;
+          const isMultiLine = selectionContext.originalText.includes('\n');
+          systemInstructions = `You are updating a ${isMultiLine ? 'multi-line' : 'single-line'} code section in artifact ${selectionContext.fileKey}.
+
+CRITICAL RULES:
+1. Your response will REPLACE the selected text EXACTLY at lines ${selectionContext.startLine}-${selectionContext.endLine}
+2. Return ONLY the replacement code in a code block - no explanations, no counting lines, no markdown except the code fence
+3. Match the indentation/whitespace of the original selection precisely
+4. If multi-line: Include ALL lines needed for the replacement, preserving line breaks
+5. The system will handle merging - you just provide the replacement content
+
+Example response format:
+\`\`\`html
+<p>New content here</p>
+<p>More content</p>
+\`\`\`
+
+DO NOT:
+- Add explanatory text like "Here's the updated code"
+- Count or reference line numbers in your response
+- Include code outside the selected region
+- Change indentation unless specifically requested`;
         }
 
         // Create a reference to the selection context for the backend
@@ -123,6 +139,7 @@ Do not include any explanatory text before or after the code block unless specif
         systemInstructions = `You are helping with an artifact of type ${data.artifactInfo.artifactType}.
 If you provide code updates, make sure they are wrapped in code blocks using triple backticks.`;
       }
+      console.log('latestMessage before submit', latestMessage);
 
       const rootMessages = getMessages();
       const isLatestInRootMessages = rootMessages?.some(

@@ -575,7 +575,7 @@ router.get('/prompts/:serverName', requireJwtAuth, async (req, res) => {
   try {
     const { serverName } = req.params;
     const user = req.user;
-    console.log("user promptslist", user);
+    console.log('user promptslist', user);
     if (!user?.id) {
       return res.status(401).json({ error: 'User not authenticated' });
     }
@@ -592,7 +592,7 @@ router.get('/prompts/:serverName', requireJwtAuth, async (req, res) => {
 
     // Cache miss - fetch only for this server
     const mcpManager = getMCPManager(user.id);
-    console.log("mcpManager", mcpManager);
+    console.log('mcpManager', mcpManager);
 
     // Use connection to fetch server-specific prompts
     // ... your code to fetch prompts for this server ...
@@ -630,13 +630,13 @@ router.get('/mcp-prompts', requireJwtAuth, async (req, res) => {
         return res.json(cachedPrompts);
       }
     } catch (cacheError) {
-      logger.warn("Failed to read from cache:", cacheError);
+      logger.warn('Failed to read from cache:', cacheError);
     }
 
     // Get MCP Manager safely
     const mcpManager = await getMCPManager(user.id);
     if (!mcpManager) {
-      logger.debug("No MCP manager or connections available", mcpManager);
+      logger.debug('No MCP manager or connections available', mcpManager);
       return res.json({});
     }
 
@@ -686,20 +686,20 @@ router.get('/mcp-prompts', requireJwtAuth, async (req, res) => {
     try {
       await Promise.all(connectionPromises);
     } catch (promiseError) {
-      logger.error("Error in connection promises:", promiseError);
+      logger.error('Error in connection promises:', promiseError);
       // Continue anyway - we might have some prompts
     }
 
-    logger.debug("Final availablePrompts", Object.keys(availablePrompts));
+    logger.debug('Final availablePrompts', Object.keys(availablePrompts));
 
     // Cache the results (don't fail request if caching fails)
     try {
       await setCachedPrompts(availablePrompts, {
         userId: user.id,
       });
-      logger.debug("Cached new prompts for user", user.id);
+      logger.debug('Cached new prompts for user', user.id);
     } catch (cacheError) {
-      logger.warn("Failed to cache prompts:", cacheError);
+      logger.warn('Failed to cache prompts:', cacheError);
     }
 
     res.json(availablePrompts);

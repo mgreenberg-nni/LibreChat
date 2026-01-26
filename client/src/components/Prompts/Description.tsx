@@ -19,7 +19,7 @@ const Description = ({
   const localize = useLocalize();
   const [description, setDescription] = useState(initialValue || '');
   const [charCount, setCharCount] = useState(initialValue?.length || 0);
-  console.log("initila value", initialValue);
+  console.log('initila value', initialValue);
   useEffect(() => {
     setDescription(initialValue || '');
     setCharCount(initialValue?.length || 0);
@@ -31,7 +31,7 @@ const Description = ({
 
   const handleInputChange: React.ChangeEventHandler<HTMLInputElement> = (e) => {
     if (e.target.value.length <= MAX_LENGTH) {
-      console.log("e.target.value", e.target.value)
+      console.log('e.target.value', e.target.value);
       setDescription(e.target.value);
       onValueChange?.(e.target.value);
     }

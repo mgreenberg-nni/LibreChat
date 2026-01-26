@@ -34,7 +34,7 @@ const latestMessageFamily = atomFamily<TMessage | null, string | number | null>(
     ({ onSet, node }) => {
       onSet(async (newValue) => {
         const key = Number(node.key.split(Constants.COMMON_DIVIDER)[1]);
-        logger.log('Recoil Effect: Setting latestMessage', { key, newValue });
+        // logger.log('Recoil Effect: Setting latestMessage', { key, newValue });
       });
     },
   ] as const,

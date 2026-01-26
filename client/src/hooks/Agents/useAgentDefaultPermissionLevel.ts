@@ -12,7 +12,7 @@ const useAgentDefaultPermissionLevel = () => {
     permission: Permissions.USE,
   });
   const isMarketplaceEnabled = startupConfig?.interface?.marketplace?.use === true;
-  console.log('Marketplace access:', hasMarketplaceAccess, isMarketplaceEnabled);
+  //console.log('Marketplace access:', hasMarketplaceAccess, isMarketplaceEnabled);
   // Always return VIEW permissions to show all agents in the dropdown
   return PermissionBits.VIEW;
 };

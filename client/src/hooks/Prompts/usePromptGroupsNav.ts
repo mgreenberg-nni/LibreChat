@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useRecoilState } from 'recoil';
-import { usePromptGroupsInfiniteQuery } from '~/data-provider'
+import { usePromptGroupsInfiniteQuery } from '~/data-provider';
 import { QueryKeys, MCPPromptResponse, dataService } from 'librechat-data-provider';
 import store from '~/store';
 import { useSearchParams } from 'react-router-dom';
@@ -10,7 +10,7 @@ const fetchMCPPrompts = async (): Promise<MCPPromptResponse[]> => {
   try {
     // Use LibreChat's existing dataService pattern
     const response = await dataService.allMCPPrompts();
-    console.log("responst ftech", response)
+    console.log('responst ftech', response);
     return response || [];
   } catch (error) {
     console.warn('MCP prompts not available:', error);
@@ -29,7 +29,7 @@ export default function usePromptGroupsNav(hasAccess = true) {
   const [searchParams] = useSearchParams();
   const agentAdd = searchParams.get('agentAdd');
   const agentAddPrompts = agentAdd ? true : false;
-//  console.log("searchParams promptGroups", searchParams, agentAddPrompts);
+  //  console.log("searchParams promptGroups", searchParams, agentAddPrompts);
   const cursorHistoryRef = useRef<Array<string | null>>([null]); // Start with null for first page
 
   const prevFiltersRef = useRef({ name, category });

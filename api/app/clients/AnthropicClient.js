@@ -388,10 +388,17 @@ class AnthropicClient extends BaseClient {
     }
 
     if (this.message_file_map) {
-      this.contextHandlers = createContextHandlers(
-        this.options.req,
-        orderedMessages[orderedMessages.length - 1].text,
-      );
+      // Only create context handlers if they don't exist yet
+      // (they may have been created in addPreviousAttachments for previous messages with embedded files)
+      if (!this.contextHandlers) {
+        this.contextHandlers = createContextHandlers(
+          this.options.req,
+          orderedMessages[orderedMessages.length - 1].text,
+        );
+      } else {
+        // Update the query text for existing context handlers
+        this.contextHandlers.updateQuery(orderedMessages[orderedMessages.length - 1].text);
+      }
     }
 
     const formattedMessages = orderedMessages.map((message, i) => {
@@ -435,7 +442,11 @@ class AnthropicClient extends BaseClient {
     });
 
     if (this.contextHandlers) {
+      console.log('🎨 [AnthropicClient] Calling createContext() to retrieve RAG context');
       this.augmentedPrompt = await this.contextHandlers.createContext();
+      console.log(
+        `✅ [AnthropicClient] RAG context length: ${this.augmentedPrompt?.length || 0} chars`,
+      );
       this.options.promptPrefix = this.augmentedPrompt + (this.options.promptPrefix ?? '');
     }
 
@@ -659,6 +670,7 @@ class AnthropicClient extends BaseClient {
       /claude-[3-9]/.test(this.modelOptions.model) ||
       /claude-(?:sonnet|opus|haiku)-[4-9]/.test(this.modelOptions.model)
     ) {
+      console.log('Using Messages API');
       await buildMessagesPayload();
       processTokens();
       return {
@@ -749,6 +761,9 @@ class AnthropicClient extends BaseClient {
       user_id: this.user,
     };
 
+    // const beta= modelOptions.betas ?? {};
+    // const container = modelOptions.container ?? 'default';
+
     const {
       stream,
       model,
@@ -757,6 +772,8 @@ class AnthropicClient extends BaseClient {
       stop: stop_sequences,
       topP: top_p,
       topK: top_k,
+      betas: beta,
+      container: container,
     } = this.modelOptions;
 
     let requestOptions = {
@@ -781,12 +798,32 @@ class AnthropicClient extends BaseClient {
       thinkingBudget: this.options.thinkingBudget,
     });
 
-    if (!/claude-3[-.]7/.test(model)) {
+    console.log('model anthropic?', model);
+    if (!/claude-3[-.]7/.test(model) && !/sonnet-4[-.]5/.test(model)) {
       requestOptions.top_p = top_p;
       requestOptions.top_k = top_k;
     } else if (requestOptions.thinking == null) {
       requestOptions.topP = top_p;
       requestOptions.topK = top_k;
+    }
+
+    if (requestOptions.thinking != null && /sonnet-4[-.]5/.test(model)) {
+      // Claude 4.5+ with thinking mode: use camelCase parameters
+      requestOptions.topP = top_p;
+      requestOptions.topK = top_k;
+    } else if (!temperature && temperature !== 0) {
+      // Temperature not set: use top_p and top_k
+      // requestOptions.top_p = top_p;
+      // requestOptions.top_k = top_k;
+    }
+
+    if (/sonnet-4[-.]5/.test(model)) {
+      console.log('Applying beta and container for sonnet-4-5 2', payload, this.options);
+      // if (artifact && typeof message === 'string' && message.toLowerCase().includes('powerpoint')) {
+      //   // Both conditions are met
+      // }
+      requestOptions.beta = beta;
+      requestOptions.container = container;
     }
 
     if (this.systemMessage && this.supportsCacheControl === true) {

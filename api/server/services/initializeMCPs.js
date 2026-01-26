@@ -18,9 +18,9 @@ async function initializeMCPs() {
     const mcpTools = (await mcpManager.getAppToolFunctions()) || {};
     await mergeAppTools(mcpTools);
     const mcpPrompts = mcpManager.getAppMCPPrompts() || {};
-    console.log("appConfig", appConfig);
+    console.log('appConfig', appConfig);
     await mergeAppPrompts(mcpPrompts);
-    console.log("available Prompts", mcpPrompts);
+    console.log('available Prompts', mcpPrompts);
     logger.debug('Cleared tools array cache after MCP initialization');
 
     logger.info(

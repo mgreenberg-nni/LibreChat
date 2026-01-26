@@ -33,11 +33,10 @@ export default function List({
     permissionType: PermissionTypes.PROMPTS,
     permission: Permissions.CREATE,
   });
-  console.log("groups list.tsx", groups, isChatRoute);
-  console.log("mcpPrompts list.tsx", mcpPrompts, Object.keys(mcpPrompts).length);
+  console.log('groups list.tsx', groups, isChatRoute);
+  console.log('mcpPrompts list.tsx', mcpPrompts, Object.keys(mcpPrompts).length);
 
-// console.log("agentAddPrompts", agentAddPrompts);
-
+  // console.log("agentAddPrompts", agentAddPrompts);
 
   const methods = useForm({
     defaultValues: {

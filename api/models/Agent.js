@@ -127,6 +127,7 @@ const loadEphemeralAgent = async ({ req, spec, agent_id, endpoint, model_paramet
   }
 
   const instructions = req.body.promptPrefix;
+  console.log('ephemeralAgent', ephemeralAgent);
   const result = {
     id: agent_id,
     instructions,
@@ -218,10 +219,9 @@ const isDuplicateVersion = (updateData, currentData, versions, actionsHash = nul
   const importantFields = Array.from(allFields).filter((field) => !excludeFields.includes(field));
   let isMatch = true;
   for (const field of importantFields) {
-
     const wouldBeValue = wouldBeVersion[field];
     const lastVersionValue = lastVersion[field];
-    console.log("field", field, wouldBeValue, lastVersionValue);
+    console.log('field', field, wouldBeValue, lastVersionValue);
     // Skip if both are undefined/null
     if (!wouldBeValue && !lastVersionValue) {
       continue;
@@ -367,7 +367,7 @@ const updateAgent = async (searchParameter, updateData, options = {}) => {
     } = currentAgent.toObject();
     const { $push, $pull, $addToSet, ...directUpdates } = updateData;
 
-    console.log("addToSet", $addToSet)
+    console.log('addToSet', $addToSet);
 
     let actionsHash = null;
 
@@ -433,14 +433,14 @@ const updateAgent = async (searchParameter, updateData, options = {}) => {
         versions: versionEntry,
       };
     }
-        console.log("directUpdates", directUpdates, Agent)
+    console.log('directUpdates', directUpdates, Agent);
   }
 
   try {
-    console.log("updateData", updateData, searchParameter, mongoOptions);
+    console.log('updateData', updateData, searchParameter, mongoOptions);
     console.log('Available paths:', Object.keys(Agent.schema.paths));
     const result = Agent.findOneAndUpdate(searchParameter, updateData, mongoOptions).lean();
-    console.log("agenResult", result);
+    console.log('agenResult', result);
     return result;
   } catch (error) {
     console.error('Database error:', error);

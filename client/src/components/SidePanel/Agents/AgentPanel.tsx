@@ -232,7 +232,7 @@ export default function AgentPanel() {
   });
 
   const agentQuery = canEdit && expandedAgentQuery.data ? expandedAgentQuery : basicAgentQuery;
-  console.log("agentQuery", agentQuery.data, canEdit)
+  console.log('agentQuery', agentQuery.data, canEdit);
 
   const models = useMemo(() => modelsQuery.data ?? {}, [modelsQuery.data]);
   const methods = useForm<AgentForm>({
@@ -404,11 +404,11 @@ export default function AgentPanel() {
 
   const onSubmit = useCallback(
     async (data: AgentForm) => {
-      console.log("on submit agen panel", data);
+      console.log('on submit agen panel', data);
       const tools = data.tools ?? [];
       const mcp_prompts = data.mcp_prompts ?? [];
 
-      console.log("prompts on submit", mcp_prompts, Array.isArray(mcp_prompts));
+      console.log('prompts on submit', mcp_prompts, Array.isArray(mcp_prompts));
 
       if (data.execute_code === true) {
         tools.push(Tools.execute_code);

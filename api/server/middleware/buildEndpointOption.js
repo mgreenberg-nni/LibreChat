@@ -33,7 +33,7 @@ const thinkingModelsRegex =
 
 async function buildEndpointOption(req, res, next) {
   const { endpoint, endpointType } = req.body;
-  console.log('req.body 2', req.body)
+  console.log('req.body 2', req.body);
   let parsedBody;
   try {
     parsedBody = parseCompactConvo({ endpoint, endpointType, conversation: req.body });
@@ -64,23 +64,21 @@ async function buildEndpointOption(req, res, next) {
 
     try {
       currentModelSpec.preset.spec = spec;
+      if (currentModelSpec.iconURL != null && currentModelSpec.iconURL !== '') {
+        currentModelSpec.preset.iconURL = currentModelSpec.iconURL;
+      }
+      // Preserve user's selected model if present
+      if (req.body.model) {
+        currentModelSpec.preset.model = req.body.model;
+      }
       parsedBody = parseCompactConvo({
         endpoint,
         endpointType,
         conversation: currentModelSpec.preset,
       });
-      if (currentModelSpec.iconURL != null && currentModelSpec.iconURL !== '') {
-        parsedBody.iconURL = currentModelSpec.iconURL;
-      }
     } catch (error) {
       logger.error(`Error parsing model spec for endpoint ${endpoint}`, error);
       return handleError(res, { text: 'Error parsing model spec' });
-    }
-  } else if (parsedBody.spec && appConfig.modelSpecs?.list) {
-    // Non-enforced mode: if spec is selected, derive iconURL from model spec
-    const modelSpec = appConfig.modelSpecs.list.find((s) => s.name === parsedBody.spec);
-    if (modelSpec?.iconURL) {
-      parsedBody.iconURL = modelSpec.iconURL;
     }
   }
 
@@ -95,18 +93,32 @@ async function buildEndpointOption(req, res, next) {
     // gets models that are set and all the main modedls for LLMs
     req.body.endpointOption = await builder(endpoint, parsedBody, endpointType);
 
+    // Claude 4.5+: Remove top_p if temperature is set (mutually exclusive in Anthropic API)
+    // const model = req.body.model || req.body.endpointOption?.model_parameters?.model;
+    // const isClaude45Plus =
+    //   /sonnet-4[-.]5/.test(model) || /opus-4[-.]5/.test(model) || /haiku-4[-.]5/.test(model);
+
+    // if (isClaude45Plus && req.body.endpointOption?.model_parameters?.temperature != null) {
+    //   console.log('🔧 [buildEndpointOption] Removing top_p for Claude 4.5+ with temperature set');
+    //   delete req.body.endpointOption.model_parameters.top_p;
+    //   delete req.body.endpointOption.model_parameters.topP;
+    // }
+
     if (thinkingModelsRegex.test(req.body.model) && req.body?.reasoning_effort) {
-      console.log("reasoning_Effort agents")
+      console.log('reasoning_Effort agents');
       req.body.endpointOption.model_parameters.reasoning_effort =
         req.body.endpointOption.model_parameters.reasoning_effort ?? req.body.reasoning_effort;
-    } else if (req.body.thinking == false ) {
-      console.log("thinkikng false");
-    } else if (thinkingModelsRegex.test(req.body.model) && (req.body?.thinking != false || !req.body.thinking) ) {
-      console.log("thinkin")
+    } else if (req.body.thinking == false) {
+      console.log('thinkikng false');
+    } else if (
+      thinkingModelsRegex.test(req.body.model) &&
+      (req.body?.thinking != false || !req.body.thinking)
+    ) {
+      console.log('thinkin');
       req.body.endpointOption.model_parameters.thinking = {
         type: 'enabled',
         budget_tokens: req.body.thinkingBudget
-          ?  req.body.endpointOption.model_parameters.thinkingBudget
+          ? req.body.endpointOption.model_parameters.thinkingBudget
           : 2000,
       };
       // req.body.endpointOption.model_parameters.reasoning = {
@@ -116,7 +128,7 @@ async function buildEndpointOption(req, res, next) {
       // };
     }
 
-          console.log(" req.body.endpointOption",  req.body.endpointOption)
+    console.log(' req.body.endpointOption', req.body.endpointOption);
 
     if (req.body.files && !isAgents) {
       req.body.endpointOption.attachments = processFiles(req.body.files);

@@ -38,7 +38,7 @@ const VariableDialog: React.FC<VariableDialogProps> = ({
       [group?.productionPrompt?.prompt],
     );
   }
-  console.log("has varaibles", group)
+  console.log('has varaibles', group);
   if (!group) {
     return null;
   }

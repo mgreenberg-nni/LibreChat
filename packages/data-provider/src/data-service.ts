@@ -107,7 +107,7 @@ export const logout = (): Promise<m.TLogoutResponse> => {
 };
 
 export const register = (payload: t.TRegisterUser) => {
-  console.log("register payload",payload);
+  console.log('register payload', payload);
   return request.post(endpoints.register(), payload);
 };
 
@@ -474,7 +474,7 @@ export const deleteAgent = ({ agent_id }: m.DeleteAgentBody): Promise<void> => {
 };
 
 export const listAgents = (params: a.AgentListParams): Promise<a.AgentListResponse> => {
-  console.log("params list agent", params)
+  console.log('params list agent', params);
   return request.get(
     endpoints.agents({
       options: params,

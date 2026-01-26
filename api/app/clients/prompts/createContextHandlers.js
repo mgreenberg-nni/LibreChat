@@ -47,8 +47,10 @@ function createContextHandlers(req, userMessageContent) {
   };
 
   const processFile = async (file) => {
+    console.log(`🔍 [RAG] processFile called: ${file.filename}, embedded: ${file.embedded}`);
     if (file.embedded && !processedIds.has(file.file_id)) {
       try {
+        console.log(`📥 [RAG] Querying vector DB for: ${file.filename}`);
         const promise = query(file);
         queryPromises.push(promise);
         processedFiles.push(file);
@@ -56,10 +58,13 @@ function createContextHandlers(req, userMessageContent) {
       } catch (error) {
         logger.error(`Error processing file ${file.filename}:`, error);
       }
+    } else if (!file.embedded) {
+      console.log(`⏭️  [RAG] Skipping non-embedded file: ${file.filename}`);
     }
   };
 
   const createContext = async () => {
+    console.log(`🎨 [RAG] createContext called. ${queryPromises.length} queries queued`);
     try {
       if (!queryPromises.length || !processedFiles.length) {
         return '';
@@ -92,6 +97,14 @@ function createContextHandlers(req, userMessageContent) {
 
       const resolvedQueries = await Promise.all(queryPromises);
 
+      // Log RAG API responses for debugging
+      resolvedQueries.forEach((queryResult, index) => {
+        console.log(
+          `📊 [RAG] Response ${index}:`,
+          JSON.stringify(queryResult.data, null, 2).substring(0, 500),
+        );
+      });
+
       const context =
         resolvedQueries.length === 0
           ? '\n\tThe semantic search did not return any results.'
@@ -99,6 +112,10 @@ function createContextHandlers(req, userMessageContent) {
               .map((queryResult, index) => {
                 const file = processedFiles[index];
                 let contextItems = queryResult.data;
+
+                console.log(
+                  `🔎 [RAG] Processing file ${index} (${file.filename}), data type: ${typeof contextItems}, isArray: ${Array.isArray(contextItems)}, length: ${contextItems?.length || 'N/A'}`,
+                );
 
                 const generateContext = (currentContext) =>
                   `
@@ -112,9 +129,26 @@ function createContextHandlers(req, userMessageContent) {
                   return generateContext(`\n${contextItems}`);
                 }
 
+                // Check if contextItems is an array and has data
+                if (!Array.isArray(contextItems) || contextItems.length === 0) {
+                  console.log(
+                    `⚠️  [RAG] No context items for ${file.filename}. Returning empty context.`,
+                  );
+                  return generateContext('\n\tNo relevant context found for this file.');
+                }
+
+                console.log(
+                  `📝 [RAG] Processing ${contextItems.length} context items for ${file.filename}`,
+                );
+
                 contextItems = queryResult.data
-                  .map((item) => {
-                    const pageContent = item[0].page_content;
+                  .map((item, itemIndex) => {
+                    console.log(
+                      `  Item ${itemIndex} structure:`,
+                      JSON.stringify(item).substring(0, 200),
+                    );
+                    const pageContent = item[0]?.page_content || item?.page_content || item;
+                    console.log(`  Extracted page_content length: ${pageContent?.length || 0}`);
                     return `
             <contextItem>
               <![CDATA[${pageContent?.trim()}]]>

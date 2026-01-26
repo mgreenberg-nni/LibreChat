@@ -184,7 +184,7 @@ const useNewConvo = (index = 0) => {
           console.log('Active Preset', activePreset);
           console.log('Last Conversation Setup:', lastConversationSetup);
           console.log('Will use default model spec:', useDefaultLastModel);
-          
+
           conversation = buildDefaultConvo({
             conversation,
             lastConversationSetup: lastConversationSetup,

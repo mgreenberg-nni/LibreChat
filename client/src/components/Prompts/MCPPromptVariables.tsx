@@ -24,7 +24,7 @@ const MCPPromptVariables = ({
     argumentArray = Object.values(promptArguments);
   }
   //const parsedPromptArgument = JSON.parse(promptArguments);
-  console.log("arguments", argumentArray)
+  console.log('arguments', argumentArray);
   // const variables = useMemo(() => {
   //   return extractUniqueVariables(promptText || '');
   // }, [promptText]);

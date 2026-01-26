@@ -9,14 +9,14 @@
  */
 function cleanArtifactContent(content: string): string {
   let cleaned = content.trim();
-  
+
   // Remove opening and closing triple backticks (```language or just ```)
   // This handles: ```javascript\n...code...\n``` or ```\n...code...\n```
   cleaned = cleaned.replace(/^```[\w]*\s*\n?/, '').replace(/\n?```\s*$/, '');
-  
+
   // Remove triple single quotes if they exist (''')
   cleaned = cleaned.replace(/^'''\s*\n?/, '').replace(/\n?'''\s*$/, '');
-  
+
   // Remove extra surrounding quotes that might have been added
   // Only if they appear at the very start and end
   if (
@@ -25,7 +25,20 @@ function cleanArtifactContent(content: string): string {
   ) {
     cleaned = cleaned.slice(1, -1);
   }
-  
+
+  // Remove trailing colons that are remnants of incomplete ::: delimiters during streaming
+  // This handles cases where "::" or ":" remains at the end during partial streaming
+  // Pattern 1: Remove trailing colons at the very end (e.g., "content:")
+  cleaned = cleaned.replace(/:\s*$/, '');
+
+  // Pattern 2: Remove standalone colons on their own line (e.g., "content\n:\n" or "content\n:\nmore")
+  // This catches the case where streaming adds ":\n" before the rest of ":::" arrives
+  cleaned = cleaned.replace(/\n:+\s*\n/g, '\n');
+
+  // Pattern 3: Remove standalone colons at the end of content before closing tags/braces
+  // Example: "background-color: #ffe4b5;\n:\n    }" → "background-color: #ffe4b5;\n    }"
+  cleaned = cleaned.replace(/\n:+\s*$/g, '\n');
+
   return cleaned.trim();
 }
 
@@ -38,7 +51,8 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
   console.log('🔍 [extractArtifacts] Processing message text length:', messageText.length);
 
   // Regex to match both :::artifact and :::artifactupdate blocks
-  const blockRegex = /:::(artifact(?:update)?)\s*\{([^}]*)\}:::\s*([\s\S]*?)\s*:::/g;
+  // Format: :::artifact{...}\n content \n:::
+  const blockRegex = /:::(artifact(?:update)?)\s*\{([^}]*)\}\s*\n([\s\S]*?)\n:::/g;
 
   const artifactMap = new Map<string, any>(); // Use Map to track by identifier
   let match;
@@ -87,13 +101,12 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
     });
 
     if (isUpdate) {
-      // CRITICAL: During streaming, check if an update artifact for this messageId already exists
       // We need to UPDATE it, not create a new one
       const timestamp = Date.now();
 
       // Find the original artifact (base artifact)
       const originalArtifact = artifactMap.get(identifier);
-      
+
       if (!originalArtifact) {
         console.log(
           '⚠️ [extractArtifacts] artifactupdate found but no original artifact exists in current extraction',
@@ -104,8 +117,7 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
             SOLUTION: 'Create update artifact with unique ID using messageId and update index',
           },
         );
-        
-        // CRITICAL FIX: This is an UPDATE artifact even though we don't see the base in THIS message
+
         // The base artifact exists in a PREVIOUS message, and the merge logic will find it
         // Create a unique ID that includes an update marker to prevent overwriting
         const updateId = `${identifier}_update${matchCount}_${messageId || Date.now()}`
@@ -114,15 +126,16 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
           .toLowerCase();
 
         const newArtifact = {
-          id: updateId, // ✅ CRITICAL: Use unique ID with update index
+          id: updateId,
           identifier, // Keep original identifier for merge logic
           title: attributes.title,
           type: attributes.type,
           content: cleanedContent,
+          snippetContent: cleanedContent,
           messageId,
-          index: matchCount, // ✅ CRITICAL: Set index for version tracking
+          index: matchCount,
           lastUpdateTime: Date.now(),
-          isUpdate: true, // ✅ CRITICAL FIX: Set isUpdate=true for artifactupdate directives
+          isUpdate: true,
           ...attributes,
         };
 
@@ -133,7 +146,7 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
           isUpdate: true,
         });
 
-        artifactMap.set(updateId, newArtifact); // ✅ Use updateId as key, not identifier
+        artifactMap.set(updateId, newArtifact);
         continue; // Skip to next iteration
       }
 
@@ -142,7 +155,6 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
       // Create unique identifier for the update artifact
       const updatedIdentifier = `${originalArtifact.identifier}_${originalArtifact.type}_${originalArtifact.title}_${messageId}`;
 
-      // CRITICAL: Check if this update already exists (streaming scenario)
       const existingUpdate = artifactMap.get(updatedIdentifier);
 
       if (existingUpdate) {
@@ -156,12 +168,12 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
           },
         );
 
-        // CRITICAL FIX: DO NOT MERGE HERE - just store the raw snippet
         // Merging happens in Artifact.tsx component, not during extraction
         // Merging here causes DOUBLE MERGING (once here, once in Artifact.tsx)
         const updatedArtifact = {
           ...existingUpdate,
-          content: cleanedContent, // ✅ Store RAW snippet, let Artifact.tsx merge
+          content: cleanedContent,
+          snippetContent: cleanedContent,
           lastUpdateTime: timestamp,
         };
 
@@ -172,7 +184,6 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
           contentLength: cleanedContent.length,
         });
 
-        // CRITICAL FIX: DO NOT MERGE HERE - just store the raw snippet
         // Merging happens in Artifact.tsx component, not during extraction
         // Merging here causes DOUBLE MERGING (once here, once in Artifact.tsx)
         const updatedTitle = `${originalArtifact.title}`;
@@ -188,7 +199,8 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
           identifier: updatedIdentifier,
           title: updatedTitle,
           type: originalArtifact.type,
-          content: cleanedContent, // ✅ Store RAW snippet, let Artifact.tsx merge
+          content: cleanedContent,
+          snippetContent: cleanedContent,
           messageId,
           index: originalArtifact.index,
           lastUpdateTime: timestamp,
@@ -208,30 +220,75 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
         .replace(/[()]/g, '')
         .toLowerCase();
 
-      const artifact = {
-        id,
-        identifier,
-        title: attributes.title,
-        type: attributes.type,
-        content: cleanedContent,
-        messageId,
-        index: matchCount - 1,
-        lastUpdateTime: Date.now(),
-        isUpdate: false,
-        ...attributes,
-      };
+      // CRITICAL: Check if this identifier already exists in the map
+      const existingArtifact = artifactMap.get(identifier);
 
-      console.log('✅ [extractArtifacts] Created original artifact:', {
-        id: artifact.id,
-        identifier: artifact.identifier,
-        title: artifact.title,
-        type: artifact.type,
-        contentLength: artifact.content.length,
-      });
+      if (existingArtifact) {
+        console.warn('⚠️ [extractArtifacts] DUPLICATE artifact directive with same identifier!', {
+          identifier,
+          existingArtifactId: existingArtifact.id,
+          existingIsUpdate: existingArtifact.isUpdate,
+          newId: id,
+          matchCount,
+          PROBLEM: 'Second :::artifact with same identifier should be :::artifactupdate',
+          DECISION: 'Will treat this as an UPDATE artifact',
+        });
 
-      artifactMap.set(identifier, artifact);
+        // Create an update artifact instead
+        const updateId =
+          `${identifier}_update${matchCount - 1}_${attributes.type}_${attributes.title}`
+            .replace(/\s+/g, '_')
+            .replace(/\//g, '-')
+            .toLowerCase();
 
-      // CRITICAL DEBUG: Log if we're replacing an existing artifact (streaming scenario)
+        const updateArtifact = {
+          id: updateId,
+          identifier,
+          title: attributes.title,
+          type: attributes.type,
+          content: cleanedContent,
+          snippetContent: cleanedContent,
+          messageId,
+          index: matchCount - 1,
+          lastUpdateTime: Date.now(),
+          isUpdate: true,
+          ...attributes,
+        };
+
+        console.log('✅ [extractArtifacts] Converted duplicate to update artifact:', {
+          id: updateArtifact.id,
+          identifier: updateArtifact.identifier,
+          isUpdate: updateArtifact.isUpdate,
+        });
+
+        artifactMap.set(updateId, updateArtifact);
+      } else {
+        // First time seeing this identifier - create base artifact
+        const artifact = {
+          id,
+          identifier,
+          title: attributes.title,
+          type: attributes.type,
+          content: cleanedContent,
+          snippetContent: cleanedContent,
+          messageId,
+          index: matchCount - 1,
+          lastUpdateTime: Date.now(),
+          isUpdate: false,
+          ...attributes,
+        };
+
+        console.log('✅ [extractArtifacts] Created original artifact:', {
+          id: artifact.id,
+          identifier: artifact.identifier,
+          title: artifact.title,
+          type: artifact.type,
+          contentLength: artifact.content.length,
+        });
+
+        artifactMap.set(identifier, artifact);
+      }
+
       const wasReplaced = artifactMap.has(identifier);
       if (wasReplaced) {
         console.log('🔄 [extractArtifacts] REPLACED existing artifact during streaming:', {
@@ -247,7 +304,6 @@ export function extractAllArtifactsFromMessage(messageText: string, messageId?: 
   const artifacts = Array.from(artifactMap.values());
   console.log(`🎯 [extractArtifacts] Total artifacts extracted: ${artifacts.length}`);
 
-  // CRITICAL: Log each artifact's content preview to detect duplication
   artifacts.forEach((art, idx) => {
     const contentLines = art.content?.split('\n') || [];
     const hasDuplication =

@@ -26,7 +26,6 @@ const { checkBalance } = require('~/models/balanceMethods');
 const { truncateToolCallOutputs } = require('./prompts');
 const { getFiles } = require('~/models/File');
 const TextStream = require('./TextStream');
-const { logger } = require('~/config');
 
 class BaseClient {
   constructor(apiKey, options = {}) {
@@ -124,13 +123,15 @@ class BaseClient {
    * If a correction to the token usage is needed, the method should return an object with the corrected token counts.
    * Should only be used if `recordCollectedUsage` was not used instead.
    * @param {string} [model]
+   * @param {AppConfig['balance']} [balance]
    * @param {number} promptTokens
    * @param {number} completionTokens
    * @returns {Promise<void>}
    */
-  async recordTokenUsage({ model, promptTokens, completionTokens }) {
+  async recordTokenUsage({ model, balance, promptTokens, completionTokens }) {
     logger.debug('[BaseClient] `recordTokenUsage` not implemented.', {
       model,
+      balance,
       promptTokens,
       completionTokens,
     });
@@ -235,8 +236,8 @@ class BaseClient {
     };
   }
 
-  createUserMessage({ messageId, parentMessageId, conversationId, text }) {
-    return {
+  createUserMessage({ messageId, parentMessageId, conversationId, text, files }) {
+    const message = {
       messageId,
       parentMessageId,
       conversationId,
@@ -244,6 +245,13 @@ class BaseClient {
       text,
       isCreatedByUser: true,
     };
+
+    // Include files if provided
+    if (files && Array.isArray(files) && files.length > 0) {
+      message.files = files;
+    }
+
+    return message;
   }
 
   async handleStartMethods(message, opts) {
@@ -265,7 +273,15 @@ class BaseClient {
           parentMessageId,
           conversationId,
           text: message,
+          files: this.options.req?.body?.files || opts.files,
         });
+
+    console.log('📝 [BaseClient] User message created:', {
+      messageId: userMessage.messageId,
+      hasFiles: !!userMessage.files,
+      filesCount: userMessage.files?.length || 0,
+      files: userMessage.files,
+    });
 
     if (typeof opts?.getReqData === 'function') {
       opts.getReqData({
@@ -584,6 +600,7 @@ class BaseClient {
   }
 
   async sendMessage(message, opts = {}) {
+    const appConfig = this.options.req?.config;
     /** @type {Promise<TMessage>} */
     let userMessagePromise;
     const { user, head, isEdited, conversationId, responseMessageId, saveOptions, userMessage } =
@@ -605,7 +622,7 @@ class BaseClient {
     // When this is an edit, all messages are already in currentMessages, both user and response
     if (isEdited) {
       let latestMessage = this.currentMessages[this.currentMessages.length - 1];
-      console.log('latestMessage', this.options);
+      console.log('latestMessage baseClient', this.options);
       if (!latestMessage) {
         latestMessage = {
           messageId: responseMessageId,
@@ -673,9 +690,9 @@ class BaseClient {
       }
     }
 
-    const balance = this.options.req?.app?.locals?.balance;
+    const balanceConfig = getBalanceConfig(appConfig);
     if (
-      balance?.enabled &&
+      balanceConfig?.enabled &&
       supportsBalanceCheck[this.options.endpointType ?? this.options.endpoint]
     ) {
       await checkBalance({
@@ -757,7 +774,7 @@ class BaseClient {
        * use the legacy token estimations.
        * @type {StreamUsage | null} */
       const usage = this.getStreamUsage != null ? this.getStreamUsage() : null;
-
+      const balanceConfig = getBalanceConfig(appConfig);
       if (usage != null && Number(usage[this.outputTokensKey]) > 0) {
         responseMessage.tokenCount = usage[this.outputTokensKey];
         completionTokens = responseMessage.tokenCount;
@@ -775,6 +792,7 @@ class BaseClient {
           usage,
           promptTokens,
           completionTokens,
+          balance: balanceConfig,
           model: responseMessage.model,
         });
       }
@@ -1325,9 +1343,10 @@ class BaseClient {
         allFiles.push(file);
         continue;
       }
+      // Skip embedded files - they're handled by RAG context handlers
       if (file.embedded === true || file.metadata?.fileIdentifier != null) {
-        allFiles.push(file);
-        continue;
+        console.log(`⏭️  [processAttachments] Skipping embedded file: ${file.filename}`);
+        continue; // Don't add to allFiles - RAG will handle context
       }
 
       if (file.type.startsWith('image/')) {
@@ -1425,8 +1444,43 @@ class BaseClient {
         {},
       );
 
-      await this.addFileContextToMessage(message, files);
-      await this.processAttachments(message, files);
+      // Separate embedded files from regular files
+      const embeddedFiles = files.filter((file) => file.embedded === true);
+      const regularFiles = files.filter((file) => file.embedded !== true);
+
+      // Process embedded files for RAG retrieval
+      if (embeddedFiles.length > 0) {
+        console.log(
+          `📚 [addPreviousAttachments] Processing ${embeddedFiles.length} embedded files for RAG`,
+        );
+
+        // Create context handlers lazily if they don't exist yet
+        // This happens when loading previous messages with embedded files
+        if (!this.contextHandlers && this.options?.req) {
+          const { createContextHandlers } = require('./prompts');
+          // Use empty string as query since we don't have the user's new message yet
+          // The RAG system will use full document context in this case
+          this.contextHandlers = createContextHandlers(this.options.req, '');
+          console.log('🔧 [addPreviousAttachments] Created context handlers for RAG');
+        }
+
+        // If context handlers exist, use them for RAG retrieval
+        if (this.contextHandlers) {
+          for (const file of embeddedFiles) {
+            this.contextHandlers.processFile(file);
+          }
+        } else {
+          console.log('⚠️ [addPreviousAttachments] No context handlers and no req - skipping RAG');
+          // Fallback: treat as regular text extraction (won't do RAG, but better than nothing)
+          await this.addFileContextToMessage(message, embeddedFiles);
+        }
+      }
+
+      // Process regular (non-embedded) files normally
+      if (regularFiles.length > 0) {
+        console.log(`📎 [addPreviousAttachments] Processing ${regularFiles.length} regular files`);
+        await this.processAttachments(message, regularFiles);
+      }
 
       this.message_file_map[message.messageId] = files;
       return message;

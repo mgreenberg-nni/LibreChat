@@ -551,9 +551,6 @@ Important: Only include the code that needs to change, not the entire file.`;
       (promptTemplate: string, isUpdate = false) => {
         console.log('prompt Template:', promptTemplate, 'isUpdate:', isUpdate);
         if (!currentSelection || !onSelectionSubmit || !selectionInfo) return;
-
-        console.log('promptTemplate', promptTemplate, 'isUpdate:', isUpdate);
-
         // Create the message with the code selection
         const message = `${promptTemplate}
 
@@ -561,7 +558,6 @@ Important: Only include the code that needs to change, not the entire file.`;
 ${currentSelection}
 \`\`\``;
 
-        // CRITICAL: Calculate updateIndex to match how Artifact.tsx generates the key
         // Count existing updates for this artifact to get the next index
         const existingUpdates = allArtifacts
           ? Object.values(allArtifacts).filter(
@@ -570,13 +566,6 @@ ${currentSelection}
           : [];
         const updateIndex = existingUpdates.length;
 
-        console.log('🔑 [ArtifactCodeEditor] Calculating updateIndex:', {
-          identifier: artifact.identifier,
-          existingUpdatesCount: existingUpdates.length,
-          calculatedIndex: updateIndex,
-        });
-
-        // CRITICAL: DO NOT include timestamp or messageId in the key!
         // The key must match what Artifact.tsx generates when processing the LLM response
         // Artifact.tsx will use the ASSISTANT's messageId, which we don't have yet
         // Format: identifier_updateN_type_title
@@ -638,7 +627,6 @@ ${currentSelection}
                 source: 'editor',
               },
             );
-            console.log('Cached selected content with line info for future updates');
           }
         }
 
@@ -661,8 +649,6 @@ ${currentSelection}
 
         // Clear the selection
         window.getSelection()?.removeAllRanges();
-
-        logger.log('artifacts', 'Submitted selection to LLM for editing');
       },
       [
         currentSelection,
@@ -692,7 +678,6 @@ ${currentSelection}
 
       try {
         await navigator.clipboard.writeText(currentSelection);
-        logger.log('artifacts', 'Selection copied to clipboard');
         // Show brief visual feedback
         setShowSelectionTooltip(false);
       } catch (error) {

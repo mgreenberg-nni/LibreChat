@@ -89,7 +89,7 @@ async function loadConfigModels(req) {
       uniqueKeyToEndpointsMap[uniqueKey].push(name);
       continue;
     }
-    console.log("models.default for", name, models.default);
+    console.log('models.default for', name, models.default);
     if (Array.isArray(models.default)) {
       modelsConfig[name] = models.default.map((model) =>
         typeof model === 'string' ? model : model.name,

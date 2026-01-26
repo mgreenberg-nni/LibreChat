@@ -3,12 +3,10 @@ import pickBy from 'lodash/pickBy';
 import mapValues from 'lodash/mapValues';
 import { logger } from '@librechat/data-schemas';
 import type { MCPConnection } from '~/mcp/connection';
-import type { JsonSchemaType } from '~/types';
 import type * as t from '~/mcp/types';
 import { ConnectionsRepository } from '~/mcp/ConnectionsRepository';
 import { detectOAuthRequirement } from '~/mcp/oauth';
 import { processMCPEnv } from '~/utils';
-import { CONSTANTS } from '~/mcp/enum';
 
 /**
  * Manages MCP server configurations and metadata discovery.
@@ -47,7 +45,7 @@ export class MCPServersRegistry {
     this.setOAuthServers();
     this.setServerInstructions();
     this.setAppServerConfigs();
-    await this.setAppToolFunctions();
+    //await this.setAppToolFunctions();
     await this.setAppMCPPrompts();
 
     this.connections.disconnectAll();
@@ -105,19 +103,19 @@ export class MCPServersRegistry {
   }
 
   /** Builds registry of all available tool functions from loaded connections */
-  private async setAppToolFunctions(): Promise<void> {
-    const connections = (await this.connections.getLoaded()).entries();
-    const allToolFunctions: t.LCAvailableTools = {};
-    for (const [serverName, conn] of connections) {
-      try {
-        const toolFunctions = await this.getToolFunctions(serverName, conn);
-        Object.assign(allToolFunctions, toolFunctions);
-      } catch (error) {
-        logger.warn(`${this.prefix(serverName)} Error fetching tool functions:`, error);
-      }
-    }
-    this.toolFunctions = allToolFunctions;
-  }
+  // private async setAppToolFunctions(): Promise<void> {
+  //   const connections = (await this.connections.getLoaded()).entries();
+  //   const allToolFunctions: t.LCAvailableTools = {};
+  //   for (const [serverName, conn] of connections) {
+  //     try {
+  //       const toolFunctions = await this.getToolFunctions(serverName, conn);
+  //       Object.assign(allToolFunctions, toolFunctions);
+  //     } catch (error) {
+  //       logger.warn(`${this.prefix(serverName)} Error fetching tool functions:`, error);
+  //     }
+  //   }
+  //   this.toolFunctions = allToolFunctions;
+  // }
 
   /** Builds registry of all available mcp prompt from loaded connections */
   private async setAppMCPPrompts(): Promise<void> {
@@ -126,38 +124,38 @@ export class MCPServersRegistry {
     for (const [serverName, conn] of connections) {
       try {
         const mcpPrompt = await this.getMCPPrompt(serverName, conn);
-          console.log("allMCPPrompts", allMCPPrompts);
+        console.log('allMCPPrompts', allMCPPrompts);
         Object.assign(allMCPPrompts, mcpPrompt);
       } catch (error) {
         logger.warn(`${this.prefix(serverName)} Error fetching mcp functions:`, error);
       }
     }
-    console.log("allMCPPrompts", allMCPPrompts);
+    console.log('allMCPPrompts', allMCPPrompts);
     this.mcpPrompt = allMCPPrompts;
   }
 
   /** Converts server tools to LibreChat-compatible tool functions format */
-  public async getToolFunctions(
-    serverName: string,
-    conn: MCPConnection,
-  ): Promise<t.LCAvailableTools> {
-    const { tools }: t.MCPToolListResponse = await conn.client.listTools();
+  // public async getToolFunctions(
+  //   serverName: string,
+  //   conn: MCPConnection,
+  // ): Promise<t.LCAvailableTools> {
+  //   const { tools }: t.MCPToolListResponse = await conn.client.listTools();
 
-    const toolFunctions: t.LCAvailableTools = {};
-    tools.forEach((tool) => {
-      const name = `${tool.name}${CONSTANTS.mcp_delimiter}${serverName}`;
-      toolFunctions[name] = {
-        type: 'function',
-        ['function']: {
-          name,
-          description: tool.description,
-          parameters: tool.inputSchema as JsonSchemaType,
-        },
-      };
-    });
+  //   const toolFunctions: t.LCAvailableTools = {};
+  //   tools.forEach((tool) => {
+  //     const name = `${tool.name}${CONSTANTS.mcp_delimiter}${serverName}`;
+  //     toolFunctions[name] = {
+  //       type: 'function',
+  //       ['function']: {
+  //         name,
+  //         description: tool.description,
+  //         parameters: tool.inputSchema as JsonSchemaType,
+  //       },
+  //     };
+  //   });
 
-    return toolFunctions;
-  }
+  //   return toolFunctions;
+  // }
 
   public async getMCPPrompt(
     serverName: string,
@@ -167,7 +165,7 @@ export class MCPServersRegistry {
     // console.log("prompts", prompts);
     const mcpPromptList: t.LCAvailableMCPPrompts = {};
     prompts.forEach((prompt) => {
-      const name = `${prompt.name}${CONSTANTS.mcp_delimiter}${serverName}`;
+      const name = `${prompt.name}_mcp_${serverName}`;
       mcpPromptList[name] = {
         name: prompt.name,
         description: prompt.description || '',
@@ -176,7 +174,7 @@ export class MCPServersRegistry {
         promptKey: name,
       };
     });
-    console.log("mcpPromptList", mcpPromptList)
+    console.log('mcpPromptList', mcpPromptList);
     return mcpPromptList;
   }
 

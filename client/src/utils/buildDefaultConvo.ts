@@ -21,7 +21,7 @@ const buildDefaultConvo = ({
   lastConversationSetup: TConversation | null;
   index?: number;
 }): TConversation => {
-  console.log("build defauly conversation", lastConversationSetup, conversation);
+  console.log('build defauly conversation', lastConversationSetup, conversation);
   const { lastSelectedModel, lastSelectedTools } = getLocalStorageItems();
   const endpointType = lastConversationSetup?.endpointType ?? conversation.endpointType;
 
@@ -81,8 +81,9 @@ const buildDefaultConvo = ({
   // Ensures agent_id is always defined
   const agentId = convo?.agent_id ?? conversation?.agent_id ?? '';
   const defaultAgentId = lastConversationSetup?.agent_id ?? '';
-  const lastSelectedAgentId = localStorage.getItem(`${LocalStorageKeys.AGENT_ID_PREFIX}${index}`) ?? '';
-  
+  const lastSelectedAgentId =
+    localStorage.getItem(`${LocalStorageKeys.AGENT_ID_PREFIX}${index}`) ?? '';
+
   if (isAgentsEndpoint(endpoint)) {
     if (!defaultAgentId && (agentId || lastSelectedAgentId)) {
       // Use agent from convo, or fall back to last selected agent from localStorage

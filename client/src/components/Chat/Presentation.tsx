@@ -126,14 +126,12 @@ export default function Presentation({ children }: { children: React.ReactNode }
       artifactsCount: Object.keys(artifacts ?? {}).length,
       artifactKeys: Object.keys(artifacts ?? {}),
       hasArtifacts,
-      willRender: artifactsVisibility === true && !isNewConversation,
+      willRender: artifactsVisibility === true,
     });
 
-    // CRITICAL: Never show artifacts for new conversations
-    if (isNewConversation) {
-      console.log('🆕 [Presentation] New conversation - hiding artifacts panel');
-      return null;
-    }
+    // REMOVED: Allow artifacts on new conversations
+    // When user creates an artifact, the conversation will be saved automatically
+    // and the artifact will persist with the new conversation ID
 
     // STREAMING FIX: Show panel as soon as visibility is true
     // Don't require hasArtifacts - artifacts will appear as they stream in

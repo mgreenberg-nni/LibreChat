@@ -367,6 +367,15 @@ router.get('/download/:userId/:file_id', fileAccess, async (req, res) => {
 });
 
 router.post('/', async (req, res) => {
+  console.log('\n🔴 [FILES ROUTE] POST /files - File upload initiated');
+  console.log('📦 req.body:', req.body);
+  console.log(
+    '📄 req.file:',
+    req.file
+      ? { originalname: req.file.originalname, mimetype: req.file.mimetype, size: req.file.size }
+      : 'NO FILE',
+  );
+
   const metadata = req.body;
   let cleanup = true;
 
@@ -376,10 +385,18 @@ router.post('/', async (req, res) => {
     metadata.temp_file_id = metadata.file_id;
     metadata.file_id = req.file_id;
 
+    console.log('📋 [FILES ROUTE] Final metadata:', metadata);
+    console.log(
+      '🔀 [FILES ROUTE] Routing decision: isAssistantsEndpoint =',
+      isAssistantsEndpoint(metadata.endpoint),
+    );
+
     if (isAssistantsEndpoint(metadata.endpoint)) {
+      console.log('➡️  [FILES ROUTE] Calling processFileUpload (assistants)');
       return await processFileUpload({ req, res, metadata });
     }
 
+    console.log('➡️  [FILES ROUTE] Calling processAgentFileUpload (custom/default)');
     return await processAgentFileUpload({ req, res, metadata });
   } catch (error) {
     let message = 'Error processing file';

@@ -1696,6 +1696,8 @@ export enum LocalStorageKeys {
   PIN_WEB_SEARCH_ = 'PIN_WEB_SEARCH_',
   /** Pin state for Code Interpreter per conversation ID */
   PIN_CODE_INTERPRETER_ = 'PIN_CODE_INTERPRETER_',
+  /** Key for the last conversation object (full conversation, not just setup) */
+  LAST_CONVERSATION = 'lastConversation',
 }
 
 export enum ForkOptions {

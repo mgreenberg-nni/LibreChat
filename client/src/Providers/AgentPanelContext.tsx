@@ -4,7 +4,8 @@ import type { MCP, Action, TPlugin } from 'librechat-data-provider';
 import type { AgentPanelContextType, MCPServerInfo } from '~/common';
 import {
   useAvailableToolsQuery,
-  useGetActionsQuery, useGetAllMCPPrompts,
+  useGetActionsQuery,
+  useGetAllMCPPrompts,
   useGetStartupConfig,
   useMCPToolsQuery,
 } from '~/data-provider';
@@ -126,18 +127,18 @@ export function AgentPanelProvider({ children }: { children: React.ReactNode }) 
       });
     }
 
-      const mcp_prompts = Object.values(allMCPPrompts || {}).map((prompt) => ({
-        name: prompt.name,
-        arguments: prompt.arguments,
-        mcpServerName: prompt.mcpServerName,
-        promptKey: prompt.name + '_mcp_' + prompt.mcpServerName,
-        description: prompt.description,
-      }));
+    const mcp_prompts = Object.values(allMCPPrompts || {}).map((prompt) => ({
+      name: prompt.name,
+      arguments: prompt.arguments,
+      mcpServerName: prompt.mcpServerName,
+      promptKey: prompt.name + '_mcp_' + prompt.mcpServerName,
+      description: prompt.description,
+    }));
 
-      console.log("mcp prompts in context", mcp_prompts);
+    console.log('mcp prompts in context', mcp_prompts);
 
     return serversMap;
-  }, [mcpServerNames, mcpData.servers, allMCPPrompts, localize, connectionStatus]);
+  }, [mcpServerNames, mcpData?.servers, allMCPPrompts, localize, connectionStatus]);
 
   const value: AgentPanelContextType = {
     mcp,
