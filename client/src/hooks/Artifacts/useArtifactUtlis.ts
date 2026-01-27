@@ -155,10 +155,17 @@ export function applyPartialUpdate(
     normalized = normalized.replace(/\\'/g, "'"); // \' → '
     normalized = normalized.replace(/\\\\/g, '\\'); // \\\\ → \\
 
-    // 2. CRITICAL: Expand literal \n strings to actual newlines
-    // This handles template literals where LLM provides "line1\nline2"
-    // that should match actual multi-line code
     normalized = normalized.replace(/\\n/g, '\n');
+
+    if (
+      normalized.startsWith('"') &&
+      normalized.endsWith('"') &&
+      normalized.length > 2 &&
+      !normalized.slice(1, -1).includes('"') // No quotes in the middle (simple quoted string)
+    ) {
+      console.log('🔧 [NORMALIZATION] Removing outer wrapper quotes from simple quoted string');
+      normalized = normalized.slice(1, -1); // Remove first and last quote
+    }
 
     // 3. CRITICAL: Remove malformed wrapping quotes from template literals
     // LLM sometimes wraps template literals like: "${...}`}" or "\`...\`"
@@ -1592,17 +1599,40 @@ export function applyPartialUpdate(
                   );
                   break;
                 }
+                // If verification failed, continue to fuzzy matching below
               }
 
-              // FUZZY MATCH for multi-line: Check if first line starts with originalText first line
-              // Require at least 20 characters in the first line to ensure uniqueness
-              if (!globalFoundMatch && normalizedOriginalText.trim().length >= 20) {
-                const originalFirstLine = textLines[0].trim();
-                const actualFirstLine = lines[searchLine]?.trim() || '';
+              // FUZZY MATCH for multi-line: Try fuzzy matching on the potentialMatch we just built
+              // Only attempt fuzzy matching if we haven't found an exact match yet
+              if (!globalFoundMatch && textLines.length > 0) {
+                console.log(
+                  '🔍 [FUZZY MULTI-LINE] Attempting fuzzy match at searchLine',
+                  searchLine,
+                  {
+                    potentialLinesCount: potentialLines.length,
+                    expectedLineCount: textLines.length,
+                    potentialFirstLine: potentialLines[0]?.trim().substring(0, 50),
+                    originalFirstLine: textLines[0]?.trim().substring(0, 50),
+                  },
+                );
 
+                const originalFirstLine = textLines[0].trim();
+                const actualFirstLine = potentialLines[0]?.trim() || '';
+
+                // CRITICAL: For multi-line blocks, check if first line looks like a CSS selector or code block start
+                const looksLikeCSSBlock = originalFirstLine.endsWith('{') && textLines.length > 2;
+                const looksFunctionOrBlock =
+                  originalFirstLine.match(/^(function|const|let|var|if|for|while)\s+/) ||
+                  originalFirstLine.endsWith('{') ||
+                  originalFirstLine.endsWith('(');
+
+                // For CSS blocks or code blocks, reduce minimum length requirement to 5 characters
+                const minLengthRequired = looksLikeCSSBlock || looksFunctionOrBlock ? 5 : 20;
+
+                // FUZZY MATCH 1: Exact prefix match
                 if (
                   actualFirstLine.length > 0 &&
-                  originalFirstLine.length >= 20 &&
+                  originalFirstLine.length >= minLengthRequired &&
                   actualFirstLine.startsWith(originalFirstLine)
                 ) {
                   // Found a fuzzy match - use full lines
@@ -1619,7 +1649,9 @@ export function applyPartialUpdate(
                       actualFirstLineLength: actualFirstLine.length,
                       match: 'PREFIX',
                       expectedLines: textLines.length,
-                      minimumLength: 20,
+                      minimumLength: minLengthRequired,
+                      isCSSBlock: looksLikeCSSBlock,
+                      isFunctionOrBlock: looksFunctionOrBlock,
                     },
                   );
                   break;
@@ -1629,11 +1661,15 @@ export function applyPartialUpdate(
                 const normalizedOriginalFirstLine = normalizeForComparison(originalFirstLine);
                 const normalizedActualFirstLine = normalizeForComparison(actualFirstLine);
 
+                // ALSO check if the FULL potentialMatch is close to normalizedOriginalText
+                const normalizedPotentialMatch = normalizeForComparison(potentialMatch);
+
                 if (
                   actualFirstLine.length > 0 &&
-                  normalizedOriginalFirstLine.length >= 20 &&
+                  normalizedOriginalFirstLine.length >= minLengthRequired &&
                   (normalizedActualFirstLine.startsWith(normalizedOriginalFirstLine) ||
-                    normalizedActualFirstLine.includes(normalizedOriginalFirstLine))
+                    normalizedActualFirstLine.includes(normalizedOriginalFirstLine) ||
+                    normalizedPotentialMatch.startsWith(normalizedOriginalText))
                 ) {
                   // Found a normalized fuzzy match
                   globalStartLine = searchLine;
@@ -1654,6 +1690,105 @@ export function applyPartialUpdate(
                     },
                   );
                   break;
+                }
+
+                // FUZZY MATCH 3 for multi-line: TRUNCATED TEXT (handles incomplete last line)
+                // Example: "h1 {\ncolor: #2563e" (truncated) should match "h1 {\n  color: #2563eb;" (complete)
+                // Strategy: Check if the LAST line of originalText is truncated (< 10 chars or incomplete syntax)
+                const originalLastLine = textLines[textLines.length - 1].trim();
+                const looksLikeTruncatedLastLine =
+                  originalLastLine.length < 10 || // Very short last line
+                  originalLastLine.match(/[:#][a-f0-9]{1,5}$/i) || // Incomplete hex color like #2563e
+                  originalLastLine.endsWith(':') || // Incomplete CSS property
+                  originalLastLine.match(/\w+\s*\($/) || // Incomplete function call
+                  (!originalLastLine.endsWith(';') && !originalLastLine.endsWith('}')); // CSS without ending
+
+                if (
+                  actualFirstLine.length > 0 &&
+                  originalFirstLine.length >= Math.min(minLengthRequired, 10) && // Use lower threshold for truncated text
+                  actualFirstLine.startsWith(originalFirstLine) &&
+                  looksLikeTruncatedLastLine
+                ) {
+                  // Found a match! Since the last line is truncated, we need to find where the block actually ends
+                  console.log(
+                    '🔍 [FUZZY MULTI-LINE SEARCH - TRUNCATED] Detected truncated multi-line text!',
+                    {
+                      originalFirstLine: originalFirstLine.substring(0, 50),
+                      originalLastLine: originalLastLine,
+                      actualFirstLine: actualFirstLine.substring(0, 50),
+                      looksLikeTruncatedLastLine,
+                      reason: 'Last line appears incomplete - extending to find actual end',
+                    },
+                  );
+
+                  // Start from the matched line
+                  globalStartLine = searchLine;
+
+                  // CRITICAL: Find the actual start column by detecting where the trimmed content begins
+                  // The originalText may have indentation stripped, so we need to find where it actually starts
+                  const actualLineRaw = lines[searchLine] || '';
+                  const indentMatch = actualLineRaw.match(/^(\s*)/);
+                  globalStartColumn = indentMatch ? indentMatch[1].length : 0;
+
+                  // Search forward to find the actual end of the block
+                  // For CSS: look for } or completion of the rule
+                  // For general code: look for logical boundaries
+                  let foundEnd = false;
+                  for (
+                    let endSearchLine = searchLine + textLines.length - 1;
+                    endSearchLine < Math.min(searchLine + textLines.length + 5, lines.length);
+                    endSearchLine++
+                  ) {
+                    const endLineContent = lines[endSearchLine]?.trim() || '';
+
+                    // Check if this line completes the truncated text
+                    // For CSS: look for lines ending with ; or }
+                    // For general code: look for complete statements
+                    const looksComplete =
+                      endLineContent.endsWith(';') ||
+                      endLineContent.endsWith('}') ||
+                      endLineContent.endsWith(')') ||
+                      (endLineContent.match(/[:#][a-f0-9]{6}/i) && // Complete hex color
+                        endLineContent.endsWith(';'));
+
+                    if (looksComplete) {
+                      globalEndLine = endSearchLine;
+                      globalEndColumn = lines[endSearchLine]?.length || 0;
+                      foundEnd = true;
+                      globalFoundMatch = true;
+
+                      console.log(
+                        '✅ [FUZZY MULTI-LINE SEARCH - TRUNCATED] Found complete block ending!',
+                        {
+                          startLine: globalStartLine,
+                          endLine: globalEndLine,
+                          totalLines: globalEndLine - globalStartLine + 1,
+                          expectedLines: textLines.length,
+                          extendedBy: globalEndLine - (searchLine + textLines.length - 1),
+                          endLinePreview: endLineContent.substring(0, 50),
+                        },
+                      );
+                      break;
+                    }
+                  }
+
+                  if (foundEnd) {
+                    break; // Exit the main search loop
+                  } else {
+                    // Couldn't find a clear end - use expected line count as fallback
+                    globalEndLine = Math.min(lines.length - 1, searchLine + textLines.length - 1);
+                    globalEndColumn = lines[globalEndLine]?.length || 0;
+                    globalFoundMatch = true;
+                    console.warn(
+                      '⚠️ [FUZZY MULTI-LINE SEARCH - TRUNCATED FALLBACK] Could not find clear end - using expected line count',
+                      {
+                        startLine: globalStartLine,
+                        endLine: globalEndLine,
+                        totalLines: globalEndLine - globalStartLine + 1,
+                      },
+                    );
+                    break;
+                  }
                 }
               }
             }
