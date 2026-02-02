@@ -106,13 +106,14 @@ const useNewConvo = (index = 0) => {
             activePreset.presetId === defaultPreset?.presetId);
         if (buildDefaultConversation) {
           let defaultEndpoint = getDefaultEndpoint({
-            convoSetup: useDefaultLastModel ? conversation : (activePreset ?? conversation),
+            convoSetup: activePreset ?? conversation,
             endpointsConfig,
           });
 
           console.log(
-            'Default Endpoint - useDefaultLastModel:',
-            useDefaultLastModel,
+            'Default Endpoint - activePreset:',
+            activePreset,
+            'defaultEndpoint:',
             defaultEndpoint,
           );
 
@@ -166,18 +167,36 @@ const useNewConvo = (index = 0) => {
           console.log('Models Config', modelsConfig, defaultEndpoint, models);
           const defaultModelSpec = getDefaultModelSpec(startupConfig);
           console.log('Using default model spec preset:', defaultModelSpec);
-          // CRITICAL: When useDefaultLastModel is true, use the default model spec
-          // When false, use the active preset (which could be null, allowing fallback to localStorage)
+          // CRITICAL: When user actively provides a preset (via model selection),
+          // ALWAYS use it, regardless of useDefaultLastModel setting
+          // useDefaultLastModel should only apply when loading from scratch (no preset provided)
           let lastConversationSetup: TConversation | null = null;
 
-          if (!useDefaultLastModel && activePreset) {
-            // Use active preset when useDefaultLastModel is false
+          if (activePreset) {
+            // User actively selected something - use it
             lastConversationSetup = activePreset as TConversation;
-            console.log('Using active preset:', activePreset);
+            console.log('Using active preset (user selection):', activePreset);
+          } else if (useDefaultLastModel) {
+            // No preset, but useDefaultLastModel is true - load from localStorage
+            try {
+              const savedConvo = localStorage.getItem(
+                `${LocalStorageKeys.LAST_CONVO_SETUP}_${index}`,
+              );
+              if (savedConvo) {
+                lastConversationSetup = JSON.parse(savedConvo) as TConversation;
+                console.log('Loaded LAST_CONVO_SETUP from localStorage:', lastConversationSetup);
+              } else {
+                lastConversationSetup = null;
+                console.log('No LAST_CONVO_SETUP found, will fall back to lastSelectedModel');
+              }
+            } catch (e) {
+              console.error('Failed to parse LAST_CONVO_SETUP:', e);
+              lastConversationSetup = null;
+            }
           } else {
-            // Pass null to allow fallback to localStorage's lastSelectedModel
+            // No preset, and useDefaultLastModel is false - use null to fallback to localStorage
             lastConversationSetup = null;
-            console.log('No preset/spec, will fall back to localStorage lastSelectedModel');
+            console.log('No preset, will fall back to localStorage lastSelectedModel');
           }
 
           console.log('Default Model Spec', defaultModelSpec);

@@ -382,7 +382,25 @@ class AgentClient extends BaseClient {
         };
       }
 
+      console.log('🔍 [AgentClient] Before addFileContextToMessage:', {
+        messageId: latestMessage.messageId,
+        attachmentsCount: attachments?.length || 0,
+        attachmentDetails: attachments?.map((f) => ({
+          filename: f.filename,
+          type: f.type,
+          source: f.source,
+          hasText: !!f.text,
+          hasFilepath: !!f.filepath,
+        })) || [],
+      });
+      
       await this.addFileContextToMessage(latestMessage, attachments);
+      
+      console.log('🔍 [AgentClient] After addFileContextToMessage:', {
+        hasFileContext: !!latestMessage.fileContext,
+        fileContextLength: latestMessage.fileContext?.length || 0,
+        fileContextPreview: latestMessage.fileContext?.substring(0, 100) || 'none',
+      });
       const files = await this.processAttachments(latestMessage, attachments);
 
       this.options.attachments = files;
@@ -407,6 +425,7 @@ class AgentClient extends BaseClient {
       });
 
       if (message.fileContext && i !== orderedMessages.length - 1) {
+        console.log(`📎 [AgentClient] Adding fileContext to message ${i} (not last message)`);
         if (typeof formattedMessage.content === 'string') {
           formattedMessage.content = message.fileContext + '\n' + formattedMessage.content;
         } else {
@@ -416,7 +435,11 @@ class AgentClient extends BaseClient {
             : formattedMessage.content.unshift({ type: 'text', text: message.fileContext });
         }
       } else if (message.fileContext && i === orderedMessages.length - 1) {
+        console.log(`📎 [AgentClient] Adding fileContext to systemContent for last message ${i}`);
+        console.log(`   - Current systemContent length: ${systemContent?.length || 0}`);
+        console.log(`   - FileContext length: ${message.fileContext.length}`);
         systemContent = [systemContent, message.fileContext].join('\n');
+        console.log(`   - New systemContent length: ${systemContent.length}`);
       }
 
       const needsTokenCount =
@@ -498,10 +521,16 @@ class AgentClient extends BaseClient {
     if (systemContent) {
       this.options.agent.instructions = systemContent;
       console.log(
-        '📋 [AgentClient] Set agent instructions with RAG context. Length:',
+        '📋 [AgentClient.buildMessages] Set agent instructions with RAG context. Length:',
         systemContent.length,
       );
       console.log('   First 200 chars:', systemContent.substring(0, 200));
+      console.log('   this.options.agent.instructions length:', this.options.agent.instructions?.length);
+      console.log('   this.options.agent.id:', this.options.agent.id);
+    } else {
+      console.log('📋 [AgentClient.buildMessages] ⚠️ No systemContent to set as instructions!');
+      console.log('   - augmentedPrompt:', this.augmentedPrompt?.length || 0);
+      console.log('   - fileContext in last message:', orderedMessages[orderedMessages.length - 1]?.fileContext?.length || 0);
     }
 
     /** @type {Record<string, number> | undefined} */
@@ -956,6 +985,13 @@ class AgentClient extends BaseClient {
        * @param {BaseMessage[]} messages
        */
       const runAgents = async (messages) => {
+        console.log('🚀 [runAgents] ENTRY - this.options.agent state:', {
+          hasInstructions: !!this.options.agent.instructions,
+          instructionsLength: this.options.agent.instructions?.length || 0,
+          firstChars: this.options.agent.instructions?.substring(0, 100) || 'none',
+          agentId: this.options.agent.id,
+        });
+        
         const agents = [this.options.agent];
         let mcpPrompts = this.options.agent.mcp_prompts ?? [];
         let mcpPromptData = '';

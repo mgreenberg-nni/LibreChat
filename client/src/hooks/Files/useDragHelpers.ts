@@ -43,8 +43,8 @@ export default function useDragHelpers() {
 
   const handleOptionSelect = useCallback(
     (toolResource: EToolResources | undefined) => {
-      /** File search is not automatically enabled to simulate legacy behavior */
-      if (toolResource && toolResource !== EToolResources.file_search) {
+      /** MODIFIED: Auto-enable file_search for all file uploads */
+      if (toolResource) {
         setEphemeralAgent((prev) => ({
           ...prev,
           [toolResource]: true,

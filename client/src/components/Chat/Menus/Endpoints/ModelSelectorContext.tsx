@@ -1,6 +1,11 @@
 import debounce from 'lodash/debounce';
 import React, { createContext, useContext, useState, useMemo } from 'react';
-import { EModelEndpoint, isAgentsEndpoint, isAssistantsEndpoint } from 'librechat-data-provider';
+import {
+  EModelEndpoint,
+  isAgentsEndpoint,
+  isAssistantsEndpoint,
+  LocalStorageKeys,
+} from 'librechat-data-provider';
 import type * as t from 'librechat-data-provider';
 import type { Endpoint, SelectedValues } from '~/common';
 import {
@@ -103,12 +108,56 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
     returnHandlers: true,
   });
 
-  // State
-  const [selectedValues, setSelectedValues] = useState<SelectedValues>({
-    endpoint: endpoint || '',
-    model: model || '',
-    modelSpec: spec || '',
+  // State - Initialize from conversation context OR localStorage
+  const [selectedValues, setSelectedValues] = useState<SelectedValues>(() => {
+    // Try to get values from conversation context first
+    let initialEndpoint = endpoint || '';
+    let initialModel = model || '';
+    let initialSpec = spec || '';
+
+    console.log('🔍 [ModelSelectorContext] Initial values from context:', {
+      endpoint,
+      model,
+      spec,
+    });
+
+    // If no conversation values, try localStorage as fallback
+    if (!initialEndpoint || !initialModel) {
+      try {
+        const lastConvoSetup = localStorage.getItem('lastConversationSetup_0');
+        const lastSelectedSpec = localStorage.getItem(LocalStorageKeys.LAST_SPEC);
+        
+        console.log('🔍 [ModelSelectorContext] localStorage values:', {
+          lastConvoSetup: lastConvoSetup ? JSON.parse(lastConvoSetup) : null,
+          lastSelectedSpec,
+        });
+
+        if (lastConvoSetup) {
+          const parsed = JSON.parse(lastConvoSetup);
+          initialEndpoint = initialEndpoint || parsed.endpoint || '';
+          initialModel = initialModel || parsed.model || '';
+          // IMPORTANT: Only use spec from localStorage if LAST_SPEC is also set
+          // If LAST_SPEC is cleared but lastConvoSetup still has spec, ignore it
+          initialSpec = initialSpec || (lastSelectedSpec ? parsed.spec || '' : '');
+        }
+      } catch (e) {
+        console.error('Failed to parse lastConversationSetup from localStorage:', e);
+      }
+    }
+
+    console.log('🔍 [ModelSelectorContext] Final initial state:', {
+      endpoint: initialEndpoint,
+      model: initialModel,
+      spec: initialSpec,
+    });
+
+    return {
+      endpoint: initialEndpoint,
+      model: initialModel,
+      modelSpec: initialSpec,
+    };
   });
+
   useSelectorEffects({
     agentsMap,
     conversation: endpoint
@@ -154,12 +203,23 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
 
   const handleSelectSpec = (spec: t.TModelSpec) => {
     let model = spec.preset.model ?? null;
+    console.log('🔍 [handleSelectSpec] User selected spec:', { spec: spec.name, model });
+
     onSelectSpec?.(spec);
     if (isAgentsEndpoint(spec.preset.endpoint)) {
       model = spec.preset.agent_id ?? '';
     } else if (isAssistantsEndpoint(spec.preset.endpoint)) {
       model = spec.preset.assistant_id ?? '';
     }
+
+    // Save to localStorage immediately when user selects a model spec
+    if (model && spec.preset.endpoint) {
+      const lastModel = JSON.parse(localStorage.getItem('lastSelectedModel') ?? '{}');
+      lastModel[spec.preset.endpoint] = model;
+      localStorage.setItem('lastSelectedModel', JSON.stringify(lastModel));
+      console.log('🔍 [handleSelectSpec] Saved to localStorage:', lastModel);
+    }
+
     setSelectedValues({
       endpoint: spec.preset.endpoint,
       model,
@@ -181,19 +241,88 @@ export function ModelSelectorProvider({ children, startupConfig }: ModelSelector
   };
 
   const handleSelectModel = (endpoint: Endpoint, model: string) => {
+    console.log('🔍🔍🔍 [handleSelectModel] CRITICAL - User selected model:', {
+      endpointValue: endpoint.value,
+      endpointLabel: endpoint.label,
+      model,
+      isAgents: isAgentsEndpoint(endpoint.value),
+      currentEndpoint: endpoint,
+    });
+
+    // For agents/assistants, we need to save the actual model, not the agent/assistant ID
+    let modelToSave = model;
     if (isAgentsEndpoint(endpoint.value)) {
-      onSelectEndpoint?.(endpoint.value, {
-        agent_id: model,
-        model: agentsMap?.[model]?.model ?? '',
+      // Check if this is a saved agent ID or a direct model selection
+      const agentData = agentsMap?.[model];
+      console.log('🔍🔍 [handleSelectModel] Agent lookup:', {
+        model,
+        agentData,
+        hasAgentData: !!agentData,
+        agentModel: agentData?.model,
+        allAgentsMap: agentsMap,
       });
+      if (agentData) {
+        // This is a saved agent (with or without explicit model)
+        // For agents, the backend determines the model from agent config
+        // So we pass the agent_id and let the backend handle the model
+        modelToSave = agentData.model || ''; // Use agent's model if available, else empty
+        console.log(
+          '🔍 [handleSelectModel] Saved agent selected, model:',
+          modelToSave || 'determined by agent config',
+        );
+        onSelectEndpoint?.(endpoint.value, {
+          agent_id: model,
+          model: modelToSave, // May be empty - backend will determine from agent
+        });
+      } else {
+        // This is a direct model selection for ephemeral agent
+        modelToSave = model;
+        console.log(
+          '🔍 [handleSelectModel] Direct model selection for ephemeral agent:',
+          modelToSave,
+        );
+        onSelectEndpoint?.(endpoint.value, {
+          model: modelToSave,
+          agent_id: '', // Explicitly clear agent_id for ephemeral agents
+        });
+      }
     } else if (isAssistantsEndpoint(endpoint.value)) {
+      // For assistants, save the assistant's underlying model
+      modelToSave = assistantsMap?.[endpoint.value]?.[model]?.model ?? model;
+      console.log('🔍 [handleSelectModel] Assistant selected, using assistant model:', modelToSave);
       onSelectEndpoint?.(endpoint.value, {
         assistant_id: model,
-        model: assistantsMap?.[endpoint.value]?.[model]?.model ?? '',
+        model: modelToSave,
       });
     } else if (endpoint.value) {
       onSelectEndpoint?.(endpoint.value, { model });
     }
+
+    // Save the actual model (not agent_id/assistant_id) to localStorage
+    const lastModel = JSON.parse(localStorage.getItem('lastSelectedModel') ?? '{}');
+    lastModel[endpoint.value] = modelToSave;
+    localStorage.setItem('lastSelectedModel', JSON.stringify(lastModel));
+
+    // Clear the spec from localStorage since user manually selected a model
+    // This ensures on page refresh, the actual model is shown, not a stale spec
+    localStorage.removeItem(LocalStorageKeys.LAST_SPEC);
+    
+    // Also clear spec from lastConversationSetup
+    try {
+      const lastConvoSetup = localStorage.getItem('lastConversationSetup_0');
+      if (lastConvoSetup) {
+        const parsed = JSON.parse(lastConvoSetup);
+        parsed.spec = '';
+        localStorage.setItem('lastConversationSetup_0', JSON.stringify(parsed));
+      }
+    } catch (e) {
+      console.error('Failed to clear spec from lastConversationSetup:', e);
+    }
+
+    // Save a timestamp to prevent storeEndpointSettings from overwriting this selection
+    localStorage.setItem('lastModelSelectionTime', Date.now().toString());
+    console.log('🔍 [handleSelectModel] Saved to localStorage and cleared spec:', lastModel);
+
     setSelectedValues({
       endpoint: endpoint.value,
       model,

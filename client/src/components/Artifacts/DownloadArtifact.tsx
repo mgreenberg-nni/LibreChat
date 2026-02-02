@@ -23,7 +23,7 @@ const DownloadArtifact = ({ artifact }: { artifact: Artifact }) => {
 
       // Convert to HTML if it's a React component
       let outputContent = content;
-      let mimeType = 'text/plain';
+      let mimeType = artifact.type || 'text/plain';
       let downloadFileName = fileName;
 
       const artifactMimeType = artifact.type;

@@ -29,6 +29,7 @@ import store, { useGetEphemeralAgent } from '~/store';
 import useUserKey from '~/hooks/Input/useUserKey';
 import { useNavigate } from 'react-router-dom';
 import { useAuthContext } from '~/hooks';
+import { updateLastSelectedModel } from '~/utils/endpoints';
 import { logger } from '~/utils';
 
 const logChatRequest = (request: Record<string, unknown>) => {
@@ -193,6 +194,18 @@ export default function useChatFunctions({
       convo.thinkingBudget = conversation?.thinkingBudget;
     }
     console.log('convo use chat Functions', convo);
+
+    // Update localStorage with the selected model for this endpoint
+    if (convo?.model && endpoint) {
+      console.log('🔍 [useChatFunctions] Updating lastSelectedModel:', {
+        endpoint,
+        model: convo.model,
+      });
+      updateLastSelectedModel({
+        endpoint,
+        model: convo.model,
+      });
+    }
 
     const { modelDisplayLabel } = endpointsConfig?.[endpoint ?? ''] ?? {};
     const endpointOption = Object.assign(

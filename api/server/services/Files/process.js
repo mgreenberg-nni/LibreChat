@@ -693,7 +693,7 @@ const processAgentFileUpload = async ({ req, res, metadata }) => {
   const isImageFile = file.mimetype.startsWith('image');
   const source = getFileStrategy(appConfig, { isImage: isImageFile });
 
-  if (shouldUseVectorDB) {
+  if (tool_resource === EToolResources.file_search || shouldUseVectorDB) {
     console.log('🔄 [processAgentFileUpload] Using DUAL STORAGE (Storage + RAG)');
     console.log('   Step 1: Upload to storage:', source);
 
@@ -744,7 +744,7 @@ const processAgentFileUpload = async ({ req, res, metadata }) => {
   let { bytes, filename, filepath: _filepath, height, width } = storageResult;
   // For RAG files, use embedding result; for others, use storage result
   let embedded = storageResult.embedded;
-  if (shouldUseVectorDB) {
+  if (tool_resource === EToolResources.file_search || shouldUseVectorDB) {
     embedded = embeddingResult?.embedded;
     filename = embeddingResult?.filename || filename;
     console.log('📊 [processAgentFileUpload] Final embedded status:', embedded);

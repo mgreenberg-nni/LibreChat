@@ -382,6 +382,19 @@ class AnthropicClient extends BaseClient {
         };
       }
 
+      // Extract text content from text-based files (JSON, markdown, etc.) for RAG
+      console.log('🔍 [AnthropicClient] Before addFileContextToMessage:', {
+        messageId: latestMessage.messageId,
+        attachmentsCount: attachments?.length || 0,
+      });
+      
+      await this.addFileContextToMessage(latestMessage, attachments);
+      
+      console.log('🔍 [AnthropicClient] After addFileContextToMessage:', {
+        hasFileContext: !!latestMessage.fileContext,
+        fileContextLength: latestMessage.fileContext?.length || 0,
+      });
+
       const files = await this.addImageURLs(latestMessage, attachments);
 
       this.options.attachments = files;
@@ -448,6 +461,15 @@ class AnthropicClient extends BaseClient {
         `✅ [AnthropicClient] RAG context length: ${this.augmentedPrompt?.length || 0} chars`,
       );
       this.options.promptPrefix = this.augmentedPrompt + (this.options.promptPrefix ?? '');
+    }
+
+    // Add file context from text-based files (JSON, markdown, etc.) to prompt
+    const latestMessage = orderedMessages[orderedMessages.length - 1];
+    if (latestMessage?.fileContext) {
+      console.log('📎 [AnthropicClient] Adding fileContext to promptPrefix');
+      console.log(`   - FileContext length: ${latestMessage.fileContext.length}`);
+      this.options.promptPrefix = (this.options.promptPrefix ?? '') + '\n\n' + latestMessage.fileContext;
+      console.log(`   - Total promptPrefix length: ${this.options.promptPrefix.length}`);
     }
 
     let { context: messagesInWindow, remainingContextTokens } =

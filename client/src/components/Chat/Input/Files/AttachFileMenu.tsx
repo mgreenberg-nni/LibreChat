@@ -84,7 +84,7 @@ const AttachFileMenu = ({
   );
 
   const handleUploadClick = (
-    fileType?: 'image' | 'document' | 'multimodal' | 'google_multimodal',
+    fileType?: 'image' | 'document' | 'multimodal' | 'google_multimodal' | 'context',
   ) => {
     if (!inputRef.current) {
       return;
@@ -95,9 +95,14 @@ const AttachFileMenu = ({
     } else if (fileType === 'document') {
       inputRef.current.accept = '.pdf,application/pdf';
     } else if (fileType === 'multimodal') {
-      inputRef.current.accept = 'image/*,.pdf,application/pdf';
+      inputRef.current.accept =
+        'image/*,.pdf,.txt,.md,.csv,.doc,.docx,.xls,.xlsx,.json,application/pdf,text/plain,text/markdown,text/csv,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     } else if (fileType === 'google_multimodal') {
       inputRef.current.accept = 'image/*,.pdf,application/pdf,video/*,audio/*';
+    } else if (fileType === 'context') {
+      // Allow text files, PDFs, images, audio, and video for OCR/transcription/document text extraction
+      inputRef.current.accept =
+        '.txt,.md,.csv,.pdf,.doc,.docx,.xls,.xlsx,text/plain,text/markdown,text/csv,application/pdf,image/*,audio/*,video/*,text/*,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
     } else {
       inputRef.current.accept = '';
     }
@@ -107,7 +112,9 @@ const AttachFileMenu = ({
 
   const dropdownItems = useMemo(() => {
     const createMenuItems = (
-      onAction: (fileType?: 'image' | 'document' | 'multimodal' | 'google_multimodal') => void,
+      onAction: (
+        fileType?: 'image' | 'document' | 'multimodal' | 'google_multimodal' | 'context',
+      ) => void,
     ) => {
       const items: MenuItemProps[] = [];
 

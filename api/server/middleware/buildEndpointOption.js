@@ -33,10 +33,20 @@ const thinkingModelsRegex =
 
 async function buildEndpointOption(req, res, next) {
   const { endpoint, endpointType } = req.body;
-  console.log('req.body 2', req.body);
+  console.log('🔍 [buildEndpointOption] ENTRY - req.body.model:', req.body.model);
+  console.log('🔍 [buildEndpointOption] ENTRY - req.body:', {
+    endpoint,
+    endpointType,
+    model: req.body.model,
+    spec: req.body.spec,
+  });
   let parsedBody;
   try {
     parsedBody = parseCompactConvo({ endpoint, endpointType, conversation: req.body });
+    console.log('🔍 [buildEndpointOption] After parseCompactConvo:', {
+      parsedBodyModel: parsedBody?.model,
+      reqBodyModel: req.body.model,
+    });
   } catch (error) {
     logger.warn(
       `Error parsing conversation for endpoint ${endpoint}${error?.message ? `: ${error.message}` : ''}`,

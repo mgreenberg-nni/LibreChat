@@ -1315,14 +1315,32 @@ class BaseClient {
    * @returns {Promise<void>}
    */
   async addFileContextToMessage(message, attachments) {
-    const fileContext = await extractFileContext({
-      attachments,
-      req: this.options?.req,
-      tokenCountFn: (text) => countTokens(text),
+    console.log('🔧 [BaseClient.addFileContextToMessage] Called with:', {
+      messageId: message.messageId,
+      attachmentsCount: attachments?.length || 0,
+      hasOptions: !!this.options,
+      hasReq: !!this.options?.req,
     });
 
-    if (fileContext) {
-      message.fileContext = fileContext;
+    try {
+      console.log('🔧 [BaseClient.addFileContextToMessage] About to call extractFileContext...');
+      const fileContext = await extractFileContext({
+        attachments,
+        req: this.options?.req,
+        tokenCountFn: (text) => countTokens(text),
+      });
+
+      console.log('🔧 [BaseClient.addFileContextToMessage] extractFileContext returned:', {
+        hasFileContext: !!fileContext,
+        fileContextLength: fileContext?.length || 0,
+        fileContextPreview: fileContext?.substring(0, 100) || 'none',
+      });
+
+      if (fileContext) {
+        message.fileContext = fileContext;
+      }
+    } catch (error) {
+      console.error('🔧 [BaseClient.addFileContextToMessage] ERROR:', error);
     }
   }
 
@@ -1343,9 +1361,17 @@ class BaseClient {
         allFiles.push(file);
         continue;
       }
-      // Skip embedded files - they're handled by RAG context handlers
+      // Process embedded files with RAG context handlers
       if (file.embedded === true || file.metadata?.fileIdentifier != null) {
-        console.log(`⏭️  [processAttachments] Skipping embedded file: ${file.filename}`);
+        console.log(`[processAttachments] Processing embedded file for RAG: ${file.filename}`);
+
+        // Ensure context handlers exist
+        if (this.contextHandlers) {
+          await this.contextHandlers.processFile(file);
+        } else {
+          console.log(`[processAttachments] No context handlers available for: ${file.filename}`);
+        }
+
         continue; // Don't add to allFiles - RAG will handle context
       }
 

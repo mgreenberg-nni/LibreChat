@@ -5,6 +5,7 @@ const {
   extractLibreChatParams,
   filterFilesByEndpointConfig,
   optionalChainWithEmptyCheck,
+  mergeAgentOcrConversion,
 } = require('@librechat/api');
 const {
   ErrorTypes,
@@ -215,27 +216,40 @@ const initializeAgent = async ({
 
   // Check if artifacts are enabled for this agent
   const hasArtifacts = typeof agent.artifacts === 'string' && agent.artifacts !== '';
-  // Claude 4.5: Remove top_p if temperature is set (they're mutually exclusive)
-  // if (
-  //   /sonnet-4[-.]5/.test(agent.model) ||
-  //   /opus-4[-.]5/.test(agent.model) ||
-  //   /haiku-4[-.]5/.test(agent.model)
-  // ) {
-  //   if (agent.model_parameters?.temperature != null) {
-  //     console.log('🔧 [Claude 4.5] Removing top_p because temperature is set');
-  //     delete agent.model_parameters.top_p;
-  //     delete agent.model_parameters.topP;
-  //     // Also remove from nested configurations
-  //     if (agent.model_parameters.modelKwargs) {
-  //       delete agent.model_parameters.modelKwargs.top_p;
-  //       delete agent.model_parameters.modelKwargs.topP;
-  //     }
-  //     if (agent.model_parameters.invocationKwargs) {
-  //       delete agent.model_parameters.invocationKwargs.top_p;
-  //       delete agent.model_parameters.invocationKwargs.topP;
-  //     }
-  //   }
-  // }
+
+  // Claude 4.5+: Remove top_p when temperature OR thinking is enabled (mutually exclusive in Anthropic API)
+  const isClaude45Plus =
+    /sonnet-4[-.]5/.test(agent.model) ||
+    /opus-4[-.]5/.test(agent.model) ||
+    /haiku-4[-.]5/.test(agent.model);
+  console.log("agent 4.5",agent)
+  if (isClaude45Plus) {
+    const hasTemperature = agent.model_parameters?.temperature != null;
+    const hasThinking =
+      agent.model_parameters?.thinking === true ||
+      modelOptions?.thinking === true ||
+      agent.model_parameters?.thinking.type === 'enabled';
+
+    if (hasTemperature || hasThinking) {
+      console.log('🔧 [Claude 4.5 Agent] Removing top_p:', {
+        hasTemperature,
+        hasThinking,
+        model: agent.model,
+      });
+      delete agent.model_parameters.top_p;
+      delete agent.model_parameters.topP;
+      // Also remove from nested configurations
+      if (agent.model_parameters.modelKwargs) {
+        delete agent.model_parameters.modelKwargs.top_p;
+        delete agent.model_parameters.modelKwargs.topP;
+      }
+      if (agent.model_parameters.invocationKwargs) {
+        delete agent.model_parameters.invocationKwargs.top_p;
+        delete agent.model_parameters.invocationKwargs.topP;
+      }
+    }
+  }
+
 
   // if (/sonnet-4-5/.test(agent.model || '')) {
   //   console.log('Configuring Sonnet 4.5 with betas, container, and tools');
